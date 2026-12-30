@@ -564,6 +564,23 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .lesson-head .restart-btn { flex-shrink: 0; padding: 4px 10px; font-size: 13px; }
 .hw-controls .row.gap { flex-wrap: wrap; }
 
+/* loop + speed trainer */
+.loop-bar { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 14px; display: flex; flex-direction: column; gap: 6px; }
+.loop-bar .row.wrap { flex-wrap: wrap; align-items: center; }
+.stepper.sm { gap: 4px; }
+.stepper.sm b { min-width: 26px; font-size: 15px; }
+.stepper.sm .btn.sm { width: 34px; height: 34px; font-size: 18px; }
+.loop-btn { display: inline-flex; align-items: center; gap: 4px; }
+/* search */
+.search-box { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); margin-bottom: 14px; }
+.search-box input { flex: 1; background: none; border: 0; color: var(--text); font-size: 16px; outline: none; min-width: 0; }
+.search-box svg { opacity: .6; flex-shrink: 0; }
+.search-res { display: flex; flex-direction: column; gap: 6px; }
+.search-hit { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--card); color: var(--text); text-decoration: none; }
+.search-hit .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+.search-hit .grow { flex: 1; min-width: 0; }
+.search-hit small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { background: none; border: 0; color: var(--text); padding: 6px; display: inline-flex; }
 </style>
 </head>
 <body>
@@ -1601,7 +1618,10 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>',
   flame: '<path d="M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-5 5-5 8-1-1-2-2-2-4-2 2-2 5-2 8 0 4 3 7 7 7z"/>',
+  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
   guitar: '<path d="M19.5 2.5l2 2-3.2 3.2-2-2zM16.3 5.7l2 2-4.6 4.6"/><path d="M11.4 9.5c-1.6-.6-3.4 0-4.3 1.3-.4.6-.4 1.4-1 1.9-.6.5-1.6.4-2.5 1.1-1.8 1.5-1.6 4.4.4 6.4s4.9 2.2 6.4.4c.7-.9.6-1.9 1.1-2.5.5-.6 1.3-.6 1.9-1 1.3-.9 1.9-2.7 1.3-4.3"/><circle cx="9.5" cy="15.5" r="1.4"/>',
   piano: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M13 4v16M18 4v16" opacity=".5"/><path d="M6.5 4v8h3V4M11.5 4v8h3V4M16.5 4v8h3V4" fill="currentColor"/>',
@@ -2640,7 +2660,9 @@ function targetsStep(s, inst, done, kind) {
   const capo = s.capo || 0;
   const targets = isChord
     ? list.map(n => ({ name: n, sound: capoSound(n, capo, s.flats), voicing: (shapes[n] ? shapeMidis(inst, shapeFromString(shapes[n][0], shapes[n][1])) : chordVoicing(inst, n)).map(m => m + capo), shape: shapes[n] ? shapeFromString(shapes[n][0], shapes[n][1]) : null }))
-    : assignPositions(inst, parseMelody(list.join(' ')), s.pos || capo).map(n => ({ midi: n.midi, s: n.s, f: n.f, bend: s.bend }));
+    : s.harm && INSTRUMENTS[inst].tuning
+      ? parseMelody(list.join(' ')).map(n => ({ midi: n.midi, s: INSTRUMENTS[inst].tuning.length - n.str, f: s.harm, harm: s.harm }))   // harmonics sound above the frets, so the string and touch-point are given
+      : assignPositions(inst, parseMelody(list.join(' ')), s.pos || capo).map(n => ({ midi: n.midi, s: n.s, f: n.f, bend: s.bend }));
   if (!targets.length) { setTimeout(() => done(null), 0); return { el: h('div'), destroy() {} }; }
   let i = 0, misses = 0, missedThis = false, okFrames = 0, lastHitT = -1, lastOnset = -9, wrongSince = 0, startT = 0;
   const card = h('div', { class: 'target-card' });
@@ -2671,8 +2693,8 @@ function targetsStep(s, inst, done, kind) {
       card.append(h('div', { class: 'tc-name' }, noteLabel(t.midi)));
       if (INSTRUMENTS[inst].kind === 'fretted' && t.s !== undefined) {
         const sname = INSTRUMENTS[inst].strings[t.s];
-        hint.textContent = t.bend ? `Fret ${t.f - 2} on the ${sname} string, then bend up to this note` : capo && t.f === capo ? `${sname} string, open (the capo frets it)` : capo && t.f > capo ? `${sname} string, fret ${t.f} (${t.f - capo} above the capo)` : t.f === 0 ? `Open ${sname} string` : `${sname} string, fret ${t.f}`;
-        card.append(h('div', { class: 'tc-fig wide', html: fretboardSVG(inst, [{ s: t.s, f: t.bend ? t.f - 2 : t.f, label: noteLabel(t.midi, false), root: true }], { from: 0, to: Math.max(5, t.f + 1), capo }) }));
+        hint.textContent = t.harm ? `Harmonic: touch the ${sname} string lightly, right above fret ${t.harm}. Don’t press.` : t.bend ? `Fret ${t.f - 2} on the ${sname} string, then bend up to this note` : capo && t.f === capo ? `${sname} string, open (the capo frets it)` : capo && t.f > capo ? `${sname} string, fret ${t.f} (${t.f - capo} above the capo)` : t.f === 0 ? `Open ${sname} string` : `${sname} string, fret ${t.f}`;
+        card.append(h('div', { class: 'tc-fig wide', html: fretboardSVG(inst, [{ s: t.s, f: t.harm || (t.bend ? t.f - 2 : t.f), label: t.harm ? '◇' : noteLabel(t.midi, false), root: true }], { from: 0, to: Math.max(5, (t.harm || t.f) + 1), capo }) }));
       } else if (inst === 'piano') {
         hint.textContent = s.hand ? s.hand : '';
         card.append(h('div', { class: 'tc-fig wide', html: keyboardSVG(Math.min(48, t.midi - 5), Math.max(72, t.midi + 5), { [t.midi]: { label: noteLabel(t.midi, false) } }) }));
@@ -2846,12 +2868,13 @@ class PlayAlong {
     this.playBtn = h('button', { class: 'btn primary round', onclick: () => this.toggle(), 'aria-label': 'Play' }, icon('play', 26));
     this.waitBtn = h('button', { class: 'btn ghost sm toggle' + (this.wait ? ' on' : ''), onclick: () => { this.wait = !this.wait; this.waitBtn.classList.toggle('on', this.wait); } }, 'Wait for me');
     this.listenBtn = listenButton('Listen', () => this.listenThrough());
+    this.buildLoopUI();
     const tempo = h('div', { class: 'tempo' },
       h('button', { class: 'btn ghost sm', onclick: () => this.setBpm(this.bpm - 5), 'aria-label': 'Slower' }, '−'), this.bpmLabel,
       h('button', { class: 'btn ghost sm', onclick: () => this.setBpm(this.bpm + 5), 'aria-label': 'Faster' }, '+'));
     this.readout = liveReadout(this.events.some(e => e.kind === 'chord') && this.mode !== 'rhythm' ? 'chord' : 'note', { capo: this.s.capo || 0 });
     this.el = h('div', { class: 'playalong' }, this.s.capo ? capoNote(this.s.capo, this.s.soundKey) : null, this.hud, h('div', { class: 'hw-wrap' }, this.canvas), this.lyric, this.panel,
-      h('div', { class: 'hw-controls' }, this.playBtn, h('div', { class: 'col' }, tempo, h('div', { class: 'row gap' }, this.mode === 'rhythm' ? null : this.waitBtn, this.listenBtn, restartButton(() => this.restart())))), this.readout.el);
+      h('div', { class: 'hw-controls' }, this.playBtn, h('div', { class: 'col' }, tempo, h('div', { class: 'row gap' }, this.mode === 'rhythm' ? null : this.waitBtn, this.listenBtn, this.loopBtn, restartButton(() => this.restart())))), this.loopBar, this.readout.el);
     this.updateHud();
     this.renderPanel();
     this.ro = new ResizeObserver(() => this.resize());
@@ -2862,6 +2885,65 @@ class PlayAlong {
     this.raf = requestAnimationFrame(() => this.draw());
   }
   setBpm(v) { this.bpm = clamp(v, 30, 200); this.bpmLabel.textContent = this.bpm + ' bpm'; }
+  /* ---------- loop a section + speed trainer ---------- */
+  bars() { return Math.max(1, Math.round(this.total / this.sig)); }
+  buildLoopUI() {
+    this.scoredAll = this.scored;
+    this.loop = null;
+    this.loopBtn = h('button', { class: 'btn ghost sm toggle loop-btn', onclick: () => this.setLoop(this.loop ? null : { a: 1, b: Math.min(this.bars(), 4), speed: false }), 'aria-label': 'Loop a section' }, icon('repeat', 14), 'Loop');
+    this.loopBar = h('div', { class: 'loop-bar', style: 'display:none' });
+  }
+  setLoop(lp) {
+    const was = this.running;
+    if (was) this.pause();
+    this.loop = lp;
+    this.loopBtn.classList.toggle('on', !!lp);
+    this.loopBar.style.display = lp ? '' : 'none';
+    if (lp) {
+      const n = this.bars();
+      lp.a = clamp(lp.a, 1, n); lp.b = clamp(lp.b, lp.a, n);
+      const A = (lp.a - 1) * this.sig, B = lp.b * this.sig;
+      this.scored = this.scoredAll.filter(e => e.beat >= A - 1e-6 && e.beat < B - 1e-6);
+      lp.passes = lp.passes || 0;
+      this.renderLoopBar();
+    } else this.scored = this.scoredAll;
+    this.reset();
+    if (lp) this.beatPos = (lp.a - 1) * this.sig - this.sig;   // one bar of count-in before the loop
+    clearResults(this.el);
+    this._drawnPaused = false;
+    if (was) this.start();
+  }
+  renderLoopBar() {
+    const lp = this.loop, n = this.bars();
+    const step = (label, get, set) => h('div', { class: 'stepper sm' },
+      h('button', { class: 'btn ghost sm', onclick: () => set(get() - 1), 'aria-label': label + ' earlier' }, '−'),
+      h('b', null, String(get())),
+      h('button', { class: 'btn ghost sm', onclick: () => set(get() + 1), 'aria-label': label + ' later' }, '+'));
+    const speed = h('button', { class: 'btn ghost sm toggle' + (lp.speed ? ' on' : ''), onclick: () => { lp.speed = !lp.speed; this.renderLoopBar(); } }, icon('bolt', 14), 'Speed trainer');
+    clear(this.loopBar).append(
+      h('div', { class: 'row gap wrap' },
+        h('span', { class: 'muted' }, 'Bars'), step('Start', () => lp.a, v => this.setLoop(Object.assign(lp, { a: clamp(v, 1, lp.b) }))),
+        h('span', { class: 'muted' }, 'to'), step('End', () => lp.b, v => this.setLoop(Object.assign(lp, { b: clamp(v, lp.a, n) }))),
+        speed),
+      h('small', { class: 'muted' }, (lp.speed ? 'After each pass with 80% or more, the tempo goes up by 5 bpm.' : 'This part repeats until you turn Loop off.') + (lp.passes ? ` Passes: ${lp.passes}.` : '')));
+  }
+  loopPass(now) {
+    const lp = this.loop, sc = this.score();
+    lp.passes++;
+    let msg = `Pass ${lp.passes}: ${Math.round(sc * 100)}%`;
+    if (lp.speed && sc >= 0.8 && this.bpm < 200) { this.setBpm(this.bpm + 5); msg += ` · faster: ${this.bpm} bpm`; }
+    else if (lp.speed) msg += ' · same speed, try again';
+    toast(msg);
+    this.renderLoopBar();
+    // rewind to the start of the loop without stopping
+    this.scored.forEach(e => { e.state = 'pending'; e.grade = null; });
+    const A = (lp.a - 1) * this.sig;
+    this.beatPos = A; this.t0 = now - A * this.spb();
+    this.nextTick = Math.ceil(A - 1e-6);
+    this.backingIdx = this.events.findIndex(e => e.beat >= A - 1e-6);
+    this.onsets = []; this.usedOnset = -9; this.lastHitT = -9; this.pops = []; this.blocked = false;
+    this.updateHud();
+  }
   resize() {
     const r = this.canvas.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -2895,12 +2977,14 @@ class PlayAlong {
   restart() {
     this.pause(); Synth.stopAll(); clearResults(this.el);
     this.reset();
+    if (this.loop) { this.loop.passes = 0; this.beatPos = (this.loop.a - 1) * this.sig - this.sig; this.renderLoopBar(); }
     this.start();
   }
   reset() {
     this.events.forEach(e => { if (e.state !== 'none') e.state = 'pending'; e.grade = null; });
     this.beatPos = -this.sig; this.finished = false; this.pops = []; this.onsets = []; this.usedOnset = -9; this.lastHitT = -9;
     this.blocked = false; this.lastPitchMatch = {}; this.chordOk = 0; this._drawnPaused = false;
+    if (this.loop) this.beatPos = (this.loop.a - 1) * this.sig - this.sig;
     this.updateHud();
   }
   listenThrough() {
@@ -3008,6 +3092,7 @@ class PlayAlong {
         }
       }
     }
+    if (this.loop && this.beatPos >= this.loop.b * this.sig) { this.loopPass(now); return; }
     if (this.beatPos >= this.total + 0.5 && !this.finished) this.finish();
     // lyric line
     const cur = this.events.filter(e => e.lyric && e.beat <= this.beatPos + 0.4).pop();
@@ -3020,7 +3105,7 @@ class PlayAlong {
     if (syl.length) {
       const span = this.sig * 2;
       const grp = Math.floor(cur.beat / span);
-      return syl.filter(e => Math.floor(e.beat / span) === grp).map(e => e.lyric).join(' ').replace(/ ?_/g, '').replace(/\s+/g, ' ').trim();
+      return syl.filter(e => Math.floor(e.beat / span) === grp).map(e => e.lyric).join(' ').replace(/ ?_/g, '').replace(/- /g, '').replace(/\s+/g, ' ').trim();
     }
     return cur.lyric || '';
   }
@@ -3119,6 +3204,14 @@ class PlayAlong {
       if (b % this.sig === 0) { c.globalAlpha = 0.6; c.fillStyle = col.muted; c.font = '10px system-ui'; c.fillText(String(b / this.sig + 1), x + 3, 10); }
     }
     c.globalAlpha = 1;
+    if (this.loop) {   // shade the bars outside the loop
+      const xa = X((this.loop.a - 1) * this.sig), xb = X(this.loop.b * this.sig);
+      c.fillStyle = col.bg; c.globalAlpha = 0.6;
+      if (xa > 0) c.fillRect(0, 0, xa, H);
+      if (xb < W) c.fillRect(xb, 0, W - xb, H);
+      c.globalAlpha = 1; c.fillStyle = col.accent;
+      c.fillRect(Math.max(0, xa), 0, Math.max(0, Math.min(W, xb) - Math.max(0, xa)), 3);
+    }
     let laneY, rowH, lo, hi;
     if (fretted) {
       const n = INSTRUMENTS[this.inst].tuning.length;
@@ -3401,7 +3494,7 @@ class SingAlong {
   targetAt(n, beat) { return n.to === undefined ? n.midi : n.midi + (n.to - n.midi) * clamp((beat - n.beat) / n.beats, 0, 1); }
   lineOf(cur) {
     const phrase = Math.floor(cur.beat / (this.sig * 2));
-    return this.notes.filter(n => Math.floor(n.beat / (this.sig * 2)) === phrase && n.lyric).map(n => n.lyric).join(' ').replace(/ ?_/g, '').replace(/ -/g, '');
+    return this.notes.filter(n => Math.floor(n.beat / (this.sig * 2)) === phrase && n.lyric).map(n => n.lyric).join(' ').replace(/ ?_/g, '').replace(/ -/g, '').replace(/- /g, '');
   }
   noteScore(n) { return n.frames ? n.good / n.frames : 0; }
   score() {
@@ -3855,6 +3948,60 @@ const SONGS = {
     title: '12-Bar Blues', by: 'Traditional form', level: 3,
     key: 'A', keys: { piano: 'C' }, sig: 4, bpm: 88, strum: 'swing',
     chords: 'A7:4 A7:4 A7:4 A7:4 D7:4 D7:4 A7:4 A7:4 E7:4 D7:4 A7:4 E7:4',
+  },
+  /* ---------- added in version 5 ---------- */
+  birthday: {
+    title: 'Happy Birthday', by: 'Mildred & Patty Hill (1893) · public domain', level: 1,
+    key: 'C', sig: 3, bpm: 96,
+    chords: 'C:3 C:3 G7:3 G7:3 C:3 C7:3 F:3 C:2 G7:1 C:3',
+    melody: `r:2 G4:.75:Hap- G4:.25:py A4:1:birth- G4:1:day C5:1:to B4:2:you G4:.75:hap- G4:.25:py
+      A4:1:birth- G4:1:day D5:1:to C5:2:you G4:.75:hap- G4:.25:py G5:1:birth- E5:1:day C5:1:dear
+      B4:1:my A4:1:friend F5:.75:hap- F5:.25:py E5:1:birth- C5:1:day D5:1:to C5:3:you`,
+  },
+  deckhalls: {
+    title: 'Deck the Halls', by: 'Traditional Welsh carol', level: 2,
+    key: 'C', sig: 4, bpm: 104,
+    chords: `C:4 C:4 G7:2 C:2 C:1 G7:1 C:2  C:4 C:4 G7:2 C:2 C:1 G7:1 C:2
+      G7:4 C:2 G:2 G:2 D7:2 G:4  C:4 C:4 F:2 C:2 C:1 G7:1 C:2`,
+    melody: `G4:1.5:Deck F4:.5:the E4:1:halls D4:1:with C4:1:boughs D4:1:of E4:1:hol- C4:1:ly D4:.5:fa E4:.5:la F4:.5:la D4:.5:la E4:1.5:la D4:.5:la C4:1:la B3:1:la C4:2:la
+      G4:1.5:'Tis F4:.5:the E4:1:sea- D4:1:son C4:1:to D4:1:be E4:1:jol- C4:1:ly D4:.5:fa E4:.5:la F4:.5:la D4:.5:la E4:1.5:la D4:.5:la C4:1:la B3:1:la C4:2:la
+      D4:1.5:Don E4:.5:we F4:1:now D4:1:our E4:1.5:gay F4:.5:ap- G4:1:par- D4:1:el E4:.5:fa F#4:.5:la G4:1:la A4:.5:la B4:.5:la C5:1:la B4:1:la A4:1:la G4:2:la
+      G4:1.5:Troll F4:.5:the E4:1:an- D4:1:cient C4:1:yule- D4:1:tide E4:1:car- C4:1:ol A4:.5:fa A4:.5:la A4:.5:la A4:.5:la G4:1.5:la F4:.5:la E4:1:la D4:1:la C4:2:la`,
+  },
+  wewish: {
+    title: 'We Wish You a Merry Christmas', by: 'Traditional English carol', level: 2,
+    key: 'C', sig: 3, bpm: 112, strum: 'waltz',
+    chords: 'G:3 C:3 F:3 D7:3 G:3 E7:3 Am:3 F:2 G:1 C:3',
+    melody: `r:2 G4:1:We C5:1:wish C5:.5:you D5:.5:a C5:.5:mer- B4:.5:ry A4:1:Christ- A4:1:mas A4:1:we
+      D5:1:wish D5:.5:you E5:.5:a D5:.5:mer- C5:.5:ry B4:1:Christ- G4:1:mas G4:1:we
+      E5:1:wish E5:.5:you F5:.5:a E5:.5:mer- D5:.5:ry C5:1:Christ- A4:1:mas G4:.5:and G4:.5:a
+      A4:1:hap- D5:1:py B4:1:new C5:3:year`,
+  },
+  furelise: {
+    title: 'Für Elise (opening)', by: 'Ludwig van Beethoven (1810) · sing it on “la”', level: 3,
+    key: 'Am', sig: 3, bpm: 100,
+    chords: 'Am:3 Am:3 Am:3 E:3 Am:3 Am:3 Am:3 E:3 Am:3',
+    melody: `r:2 E5:.5:la D#5:.5:la E5:.5:la D#5:.5:la E5:.5:la B4:.5:la D5:.5:la C5:.5:la
+      A4:1:la r:.5 C4:.5:la E4:.5:la A4:.5:la B4:1:la r:.5 E4:.5:la G#4:.5:la B4:.5:la
+      C5:1:la r:.5 E4:.5:la E5:.5:la D#5:.5:la E5:.5:la D#5:.5:la E5:.5:la B4:.5:la D5:.5:la C5:.5:la
+      A4:1:la r:.5 C4:.5:la E4:.5:la A4:.5:la B4:1:la r:.5 E4:.5:la C5:.5:la B4:.5:la A4:3:la`,
+  },
+  risingsun: {
+    title: 'House of the Rising Sun', by: 'Traditional American folk song', level: 3,
+    key: 'Am', keys: { piano: 'Am' }, sig: 3, bpm: 104, strum: 'waltz',
+    chords: `Am:3"There is" C:3"a house" D:3"in New Or-" F:3"-leans"
+      Am:3"they call" C:3"the Ris-ing" E:3"Sun." E:3""
+      Am:3"And it's been" C:3"the ruin" D:3"of man-y a" F:3"poor boy,"
+      Am:3"and God," E:3"I know" Am:3"I'm one." E:3""`,
+  },
+  paperplanes: {
+    title: 'Paper Planes', by: 'Original pop song · C, G, Am, F', level: 2, original: true,
+    key: 'C', sig: 4, bpm: 92, strum: 'pop',
+    chords: 'C:4 G:4 Am:4 F:4 C:4 G:4 Am:4 F:2 G:2 C:4',
+    melody: `E4:1:Fold G4:1:a G4:1:pa- A4:1:per G4:1:plane D4:1:to- G4:2:night
+      E4:1:send G4:1:it A4:1:sail- C5:1:ing A4:1:through G4:1:the F4:2:light
+      E4:1:ev- G4:1:ery C5:1:wish C5:1:I B4:1:could- D5:1:n't B4:2:say
+      A4:1:fold- C5:1:ed A4:1:up E4:1:and F4:1:flown E4:1:a- D4:2:way C4:4:oh`,
   },
   /* ---------- originals written for this app ---------- */
   firstlight: {
@@ -6139,6 +6286,404 @@ TR('voice', 'vy', 'Styles', 'flame', 'Pop, folk, soul & R&B, jazz, rock and musi
   ]),
 ]);
 
+/* ---- techniques.js ---- */
+/* ==========================================================================
+   TECHNIQUE LIBRARY (version 6)
+   One chapter per technique or skill. Every chapter has the same shape:
+     · How it works  – what the technique is, how to do it, step by step
+     · Sample lessons – many short exercises, easy → hard, grouped by level
+     · Mastery test  – the hardest samples, a little faster
+   Samples are generated from lists (keys, strings, chord pairs, patterns),
+   so each technique has many of them.
+   New tracks only (gx, px, ux, vx), so no saved lesson ids change.
+   ========================================================================== */
+(function () {
+  const GT = [40, 45, 50, 55, 59, 64];            // guitar, string 6 → 1
+  const UT = [67, 60, 64, 69];                    // ukulele, string 4 → 1
+  const gN = (s, f, d) => noteName(GT[6 - s] + f) + '@' + s + (d ? ':' + d : '');
+  const uN = (s, f, d) => noteName(UT[4 - s] + f) + '@' + s + (d ? ':' + d : '');
+  const KEYS12 = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'Db', 'Ab', 'Eb', 'Bb', 'F'];
+  const MINOR12 = ['A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'Bb', 'F', 'C', 'G', 'D'];
+  const FLATS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb']);
+  const nice = k => k.replace('b', '♭').replace('#', '♯');
+  const rootMidi = (k, lo = 60) => { const pc = parsePc(k); let m = lo - (lo % 12) + pc; if (m < lo) m += 12; return m; };
+  const nm = (m, k) => noteName(m, FLATS.has(k));
+  const scaleRun = (k, scale, { oct = 1, lo = 60, dur = 1, last = 2 } = {}) => {
+    const r = rootMidi(k, lo), up = [];
+    for (let o = 0; o < oct; o++) SCALES[scale].forEach(i => up.push(r + 12 * o + i));
+    up.push(r + 12 * oct);
+    const all = up.concat(up.slice(0, -1).reverse());
+    return all.map((m, i) => nm(m, k) + ':' + (i === all.length - 1 ? last : dur)).join(' ');
+  };
+  const at = (o, extra) => Object.assign({}, o, extra);
+
+  /** Build one technique chapter.
+      groups: [{ name, tip?, steps: [step, …] }] – each step becomes a numbered sample. */
+  function TECH(title, level, blurb, intro, groups, o = {}) {
+    let n = 0;
+    const lessons = [L('How it works', intro)];
+    const all = [];
+    groups.forEach(g => {
+      const steps = g.steps.map(st => { n++; const s2 = Object.assign({}, st, { title: `Sample ${n} · ${st.title || g.name}` }); all.push(s2); return s2; });
+      for (let i = 0; i < steps.length; i += 4) {
+        const chunk = steps.slice(i, i + 4);
+        const a = n - steps.length + i + 1, b = a + chunk.length - 1;
+        const head = g.tip && i === 0 ? [info(`**${g.name}**\n\n${g.tip}`)] : [];
+        lessons.push(L(`${g.name} · samples ${a}–${b}`, head.concat(chunk)));
+      }
+    });
+    const hard = (o.mastery || all.slice(-3)).map((st, i) => Object.assign({}, st, { title: `Test ${i + 1} · ${(st.title || '').replace(/^Sample \d+ · /, '')}`, wait: false, bpm: st.bpm ? st.bpm + (o.masteryBoost ?? 8) : st.bpm }));
+    lessons.push(L('Mastery test', [info(`Play these without **Wait for me**, a little faster than before. Score 80% or more on each to master **${title}**.`)].concat(hard)));
+    const ch = CH(title, level, `${blurb} ${n} samples.`, lessons);
+    return ch;
+  }
+
+  /* ---------------- shared generators (guitar + ukulele) ---------------- */
+  const STRUMS = {
+    basic: [['D - - - D - - -', 'Half notes'], ['D - D - D - D -', 'Quarter notes'], ['D U D U D U D U', 'Straight eighths'], ['D - D U D - D U', 'Down, down-up'], ['D - D - D U D U', 'Quarter, quarter, eighths'], ['D U D - D U D -', 'Eighths with rests']],
+    synco: [['D - D U - U D U', 'The folk strum'], ['D - - U - U D U', 'The pop strum'], ['D - D U - U - U', 'Up-strum push'], ['D U - U D U - U', 'Skip beat 2'], ['D - - U D - D U', 'Missing the "and"'], ['- U D U - U D U', 'Start on the up'], ['D - D U - U D -', 'Calypso'], ['D U D U - U D U', 'Skip beat 3']],
+    waltz: [['D - D - D -', 'Waltz quarters'], ['D - D U D U', 'Waltz with ups'], ['D U D U D U', 'Waltz eighths'], ['D - - U D U', 'Waltz push']],
+    six: [['D - - D - -', 'Six-eight on 1 and 4'], ['D D D D D D', 'Six-eight, all six'], ['D - U D - U', 'Six-eight with ups'], ['D U D D U D', 'Six-eight roll']],
+    sixteen: [['D U D U D U D U D U D U D U D U', 'Sixteenths'], ['D - D U D - D U D - D U D - D U', 'Gallop'], ['D - - U - U D - D - - U - U D -', 'Syncopated sixteenths'], ['D U - U - U D U D U - U - U D U', 'Funky pop']],
+  };
+  function strumGroups(chord, chordsProg) {
+    return [
+      { name: 'Basic', tip: 'Keep your hand swinging down and up all the time. Only touch the strings where the pattern says D or U.', steps: STRUMS.basic.map(([p, t], i) => drill(p, { chord, bpm: 66 + i * 2, title: t })) },
+      { name: 'Syncopated', tip: 'A gap (–) means your hand still moves but misses the strings. This makes the up-strums land "off the beat".', steps: STRUMS.synco.map(([p, t], i) => drill(p, { chord, bpm: 66 + i * 2, title: t })) },
+      { name: 'Waltz (3/4)', tip: 'Count **1, 2, 3**. Beat 1 is the strongest.', steps: STRUMS.waltz.map(([p, t], i) => drill(p, { chord, sig: 3, bpm: 84 + i * 4, title: t })) },
+      { name: 'Six-eight', tip: 'Count **1 2 3 4 5 6**, with a stronger feel on 1 and 4.', steps: STRUMS.six.map(([p, t], i) => drill(p, { chord, sig: 6, bpm: 130 + i * 6, title: t })) },
+      { name: 'Sixteenths', tip: 'Twice as many swings per beat. Start slowly and keep your wrist loose.', steps: STRUMS.sixteen.map(([p, t], i) => drill(p, { chord, bpm: 52 + i * 3, title: t, bars: 2 })) },
+      { name: 'With chord changes', tip: 'Change chords on beat 1 without stopping the strumming hand. Lift the old chord on the last up-strum.', steps: chordsProg.map(([prog, p], i) => play({ chords: prog, strum: p, bpm: 68 + i * 3, title: prog.replace(/:\d+/g, '').replace(/ /g, ' → ') })) },
+    ];
+  }
+  function changeGroups(pairs, triples, slow = 60) {
+    const nm2 = p => p.split(' ').join(' → ');
+    return [
+      { name: 'Slowly, waiting for you', tip: 'The music waits until each chord rings. Look at the next shape before you move.', steps: pairs.map((p, i) => { const [a, b] = p.split(' '); return play({ chords: `${a}:4 ${b}:4 ${a}:4 ${b}:4`, strum: 'D - - - D - - -', bpm: slow, wait: true, title: nm2(p) }); }) },
+      { name: 'Four beats each, in time', tip: 'Strum four down-strums on each chord. Keep the hand moving even if the chord is late.', steps: pairs.map((p, i) => { const [a, b] = p.split(' '); return play({ chords: `${a}:4 ${b}:4 ${a}:4 ${b}:4`, strum: 'D D D D', bpm: 70 + (i % 4) * 4, title: nm2(p) }); }) },
+      { name: 'Two beats each', tip: 'Now the change comes every two beats. Move the fingers together as one shape.', steps: pairs.map((p, i) => { const [a, b] = p.split(' '); return play({ chords: `${a}:2 ${b}:2 ${a}:2 ${b}:2 ${a}:2 ${b}:2 ${a}:2 ${b}:2`, strum: 'D D D D', bpm: 72 + (i % 4) * 4, title: nm2(p) }); }) },
+      { name: 'Progressions', tip: 'Real songs use three or four chords. Join everything you learned.', steps: triples.map((t, i) => play({ chords: t.split(' ').map(c => c + ':4').join(' '), strum: 'D - D U - U D U', bpm: 72 + i * 2, loops: 2, title: nm2(t) })) },
+    ];
+  }
+
+  /* ======================================================================
+     GUITAR
+     ====================================================================== */
+  const spider = (pos, order, strings = [6, 5, 4, 3, 2, 1]) => strings.flatMap(s => order.map(f => gN(s, pos - 1 + f, 0.5))).join(' ');
+  const hammer = (s, a, b, reps = 4) => Array.from({ length: reps }, () => gN(s, a, 0.5) + ' ' + gN(s, b, 1.5)).join(' ');
+  const pull = (s, a, b, reps = 4) => Array.from({ length: reps }, () => gN(s, a, 0.5) + ' ' + gN(s, b, 1.5)).join(' ');
+  const slide = (s, a, b, reps = 3) => Array.from({ length: reps }, () => gN(s, a, 1) + ' ' + gN(s, b, 3)).join(' ');
+
+  TR('guitar', 'gx', 'Technique library', 'target', 'Every guitar technique in depth, each with many samples from easy to hard.', [
+    TECH('Chord changes', 'Beginner', 'Switch between open chords quickly and cleanly.', [
+      info('Changing chords in time is the most important guitar skill.\n\n**Step by step**\n1. Look at both shapes and find a finger that **stays** or **slides** between them (an anchor).\n2. Lift all fingers together, a little above the strings.\n3. Land the bass-string finger first, then the others.\n4. Strum on beat 1 even if the chord is not perfect yet. Rhythm first, then clean notes.', { chordsShow: ['G', 'C', 'D', 'Em'] }),
+      quiz('What should you do if the next chord is not ready on beat 1?', ['Strum anyway and keep the rhythm', 'Stop and wait', 'Skip the bar', 'Slow down the song'], 0, 'Keeping the rhythm going matters more than a perfect chord. Your fingers catch up with practice.'),
+    ], changeGroups(['Em Am', 'G Em', 'C Am', 'D A', 'A E', 'G C', 'C G', 'G D', 'D Em', 'Am E', 'Am Dm', 'E Am', 'Em C', 'C D', 'A D', 'Dm G'],
+      ['G C D G', 'C Am Dm G', 'G Em C D', 'A D E A', 'Em C G D', 'C G Am Em', 'D A Em G', 'Am Dm E Am'])),
+    TECH('Strumming patterns', 'Beginner', 'From half notes to sixteenths, syncopation, waltz and six-eight.', [
+      info('Your strumming hand is the **drummer** of the band.\n\n**Step by step**\n1. Hold the pick loosely between thumb and the side of your first finger.\n2. Move from the wrist, not the elbow.\n3. Down-strums fall **on** the beat, up-strums fall **between** beats (“and”).\n4. Never stop the hand. For a gap, swing past the strings.\n\n' + TIMING_NOTE, { strum: 'D - D U - U D U', chord: 'G' }),
+    ], strumGroups('G', [['G:4 C:4 G:4 D:4', 'D - D U - U D U'], ['C:4 Am:4 F:4 G:4', 'D - - U - U D U'], ['Em:4 C:4 G:4 D:4', 'D - D U - U D U'], ['A:4 D:4 E:4 A:4', 'D U D U D U D U'], ['D:4 G:4 A:4 D:4', 'D - D U D - D U'], ['Am:4 G:4 F:4 E:4', 'D - - U - U D U']])),
+    TECH('Palm muting & chucks', 'Intermediate', 'Tight, percussive rhythm: palm mutes, muted strums and the chuck.', [
+      info('Two ways to make strums short and percussive:\n\n- **Palm mute**: rest the edge of your strumming hand on the strings right at the bridge. Strum normally. The sound becomes short and chunky.\n- **Chuck / muted strum (x)**: relax your fretting fingers so they touch the strings without pressing. The strum becomes a “chk” sound like a snare drum.\n\n**Step by step**\n1. Try the palm mute on one chord. Move the hand closer to the bridge until notes still sound but stop quickly.\n2. For the chuck, strum the chord, then lift the pressure (fingers stay on).\n3. Practise switching: press – relax – press – relax.', { strum: 'D x D x', chord: 'E5' }),
+    ], [
+      { name: 'Palm-muted eighths', tip: 'Keep every strum muted and even.', steps: [['E5', 80], ['A5', 84], ['D5', 88], ['G5', 92], ['E5', 100], ['A5', 108]].map(([c, b]) => drill('D D D D D D D D', { chord: c, bpm: b, title: c + ' at ' + b + ' bpm' })) },
+      { name: 'Chucks on 2 and 4', tip: 'A chuck (x) on beats 2 and 4 sounds like a snare drum.', steps: [['D - x - D - x -', 'G'], ['D - x U D - x U', 'C'], ['D U x U D U x U', 'G'], ['D - x U - U x U', 'D'], ['D D x D D D x D', 'Am'], ['D - x - D U x U', 'Em']].map(([p, c], i) => drill(p, { chord: c, bpm: 70 + i * 3, title: p })) },
+      { name: 'Muted scratch', tip: 'All muted, then let a few strums ring.', steps: [['x U x U x U x U', 'E9'], ['D U x U D U x U', 'E9'], ['x U x U D U x U', 'Am7'], ['D - x U - U x -', 'E9']].map(([p, c], i) => drill(p, { chord: c, bpm: 64 + i * 3, title: p })) },
+      { name: 'With changes', steps: [['G:4 C:4 D:4 G:4', 'D - x U D - x U'], ['Am:4 G:4 F:4 E:4', 'D - x U - U x U'], ['E5:4 G5:4 A5:4 E5:4', 'D D D D D D D D'], ['C:4 G:4 Am:4 F:4', 'D U x U D U x U']].map(([c, p], i) => play({ chords: c, strum: p, bpm: 76 + i * 3, title: c.replace(/:\d+/g, '').replace(/ /g, ' → ') })) },
+    ]),
+    TECH('Alternate picking', 'Beginner', 'Down-up picking on single notes, from open strings to the four-finger "spider".', [
+      info('**Alternate picking** means every note goes **down, up, down, up**, never two downs in a row. It is the key to speed and even timing.\n\n**Step by step**\n1. Hold the pick with only a little tip showing.\n2. Make tiny movements, just past the string.\n3. Say “down, up” out loud at first.\n4. Use one finger per fret: 1st finger fret 1, 2nd finger fret 2, and so on.\n5. Slow and even beats fast and messy. Speed up only after a clean pass.'),
+      info('Each sample shows the notes on the **tab** below. Numbers are frets, lines are strings (top line = thinnest string).', { tab: spider(1, [1, 2, 3, 4], [6, 5]), pos: 1 }),
+    ], [
+      { name: 'Open strings', tip: 'Eight even notes per bar on one string. Down, up, down, up.', steps: [6, 5, 4, 3, 2, 1].map(s => play({ melody: Array(8).fill(gN(s, 0, 0.5)).join(' ') + ' ' + Array(8).fill(gN(s, 0, 0.5)).join(' '), bpm: 66, wait: true, title: `${['', 'High e', 'B', 'G', 'D', 'A', 'Low E'][s]} string` })) },
+      { name: 'One string, four frets', tip: 'Frets 1–2–3–4 with fingers 1–2–3–4, then back.', steps: [6, 5, 4, 3, 2, 1].map(s => play({ melody: [1, 2, 3, 4, 4, 3, 2, 1].map(f => gN(s, f, 0.5)).join(' ') + ' ' + [1, 2, 3, 4, 4, 3, 2, 1].map(f => gN(s, f, 0.5)).join(' '), bpm: 60, wait: true, pos: 1, title: `${['', 'High e', 'B', 'G', 'D', 'A', 'Low E'][s]} string, frets 1–4` })) },
+      { name: 'The spider, 1–2–3–4', tip: 'Across all six strings. Keep each finger on its own fret.', steps: [1, 3, 5, 7, 9].map((p, i) => play({ melody: spider(p, [1, 2, 3, 4]), bpm: 56 + i * 4, pos: p, wait: i < 2, title: `Fret ${p} position` })) },
+      { name: 'Spider variations', tip: 'Change the finger order. Each one trains different finger independence.', steps: [[1, 3, 2, 4], [1, 2, 4, 3], [2, 1, 3, 4], [1, 4, 2, 3], [1, 3, 4, 2], [4, 3, 2, 1]].map((o, i) => play({ melody: spider(5, o), bpm: 56 + i * 2, pos: 5, wait: i < 2, title: `Finger order ${o.join('–')}` })) },
+      { name: 'Scale picking', tip: 'Alternate-pick a whole scale in eighth notes.', steps: [['A2', 'minor pentatonic', 5], ['G2', 'major', 2], ['A2', 'natural minor', 5], ['C3', 'major', 7]].map(([r, sc, p], i) => play({ melody: run(r, sc, { oct: 2, dur: 0.5 }), pos: p, bpm: 60 + i * 4, title: `${r.slice(0, -1)} ${sc}` })) },
+    ], { masteryBoost: 10 }),
+    TECH('Hammer-ons', 'Intermediate', 'Sound a second note by hammering a finger down, without picking.', [
+      info('**Hammer-on**: pick one note, then bring another finger down **hard and fast** onto a higher fret on the same string. The second note sounds without picking.\n\n**Step by step**\n1. Pick the first note (often an open string).\n2. Keep your finger curved and hammer with the **fingertip**, right behind the fret.\n3. Don’t pick the second note.\n4. The two notes should be equally loud. If the second is quiet, hammer harder, not slower.', { tab: hammer(3, 0, 2, 2), pos: 0 }),
+    ], [
+      { name: 'From open strings', steps: [[3, 0, 2], [4, 0, 2], [2, 0, 1], [1, 0, 3], [5, 0, 2], [2, 0, 3], [6, 0, 3], [3, 0, 2]].map(([s, a, b], i) => play({ melody: hammer(s, a, b), bpm: 60 + i * 2, pos: 0, wait: i < 4, title: `String ${s}: open → fret ${b}` })) },
+      { name: 'Fretted hammer-ons', tip: 'Keep the first finger pressed while the second hammers.', steps: [[3, 2, 4], [2, 3, 5], [1, 5, 7], [4, 5, 7], [3, 5, 7], [2, 5, 8], [5, 5, 7], [6, 5, 8]].map(([s, a, b], i) => play({ melody: hammer(s, a, b), bpm: 60 + i * 2, pos: Math.max(0, a - 1), wait: i < 3, title: `String ${s}: fret ${a} → ${b}` })) },
+      { name: 'Double hammer-ons', tip: 'Pick once, hammer twice: three notes from one pick.', steps: [[3, 0, 2, 4], [2, 0, 1, 3], [1, 0, 2, 3], [4, 0, 2, 4], [1, 5, 7, 8], [2, 5, 6, 8]].map(([s, a, b, c], i) => play({ melody: Array.from({ length: 3 }, () => gN(s, a, 0.5) + ' ' + gN(s, b, 0.5) + ' ' + gN(s, c, 1)).join(' '), bpm: 60 + i * 3, pos: Math.max(0, a - 1), title: `String ${s}: ${a}–${b}–${c}` })) },
+      { name: 'Pentatonic hammer-ons', tip: 'Up the A minor pentatonic box with a hammer-on on every string.', steps: [56, 64, 72, 80].map((b, i) => play({ melody: [6, 5, 4, 3, 2, 1].map(s => gN(s, 5, 0.5) + ' ' + gN(s, s === 3 || s === 4 || s === 5 ? 7 : 8, 0.5)).join(' ') + ' ' + gN(1, 5, 2), pos: 5, bpm: b, title: `Up the box at ${b} bpm` })) },
+    ]),
+    TECH('Pull-offs', 'Intermediate', 'Pluck the string with your fretting finger to sound a lower note.', [
+      info('**Pull-off**: with two fingers down, pick the higher note, then **flick** the top finger off the string slightly downward (toward the floor). That little pluck sounds the lower note.\n\n**Step by step**\n1. Put both fingers down first (or only one finger for an open-string pull-off).\n2. Pick the higher note.\n3. Pull the finger off sideways, don’t just lift it.\n4. Keep the other string quiet with the side of your finger.', { tab: pull(3, 2, 0, 2), pos: 0 }),
+    ], [
+      { name: 'To open strings', steps: [[3, 2, 0], [4, 2, 0], [2, 1, 0], [1, 3, 0], [5, 2, 0], [2, 3, 0], [6, 3, 0], [1, 2, 0]].map(([s, a, b], i) => play({ melody: pull(s, a, b), bpm: 60 + i * 2, pos: 0, wait: i < 4, title: `String ${s}: fret ${a} → open` })) },
+      { name: 'Fretted pull-offs', steps: [[3, 4, 2], [2, 5, 3], [1, 7, 5], [4, 7, 5], [3, 7, 5], [2, 8, 5], [1, 8, 5], [6, 8, 5]].map(([s, a, b], i) => play({ melody: pull(s, a, b), bpm: 60 + i * 2, pos: Math.max(0, b - 1), wait: i < 3, title: `String ${s}: fret ${a} → ${b}` })) },
+      { name: 'Double pull-offs', steps: [[1, 3, 2, 0], [2, 3, 1, 0], [3, 4, 2, 0], [1, 8, 7, 5], [2, 8, 6, 5], [3, 7, 5, 4]].map(([s, a, b, c], i) => play({ melody: Array.from({ length: 3 }, () => gN(s, a, 0.5) + ' ' + gN(s, b, 0.5) + ' ' + gN(s, c, 1)).join(' '), bpm: 60 + i * 3, pos: Math.max(0, c - 1), title: `String ${s}: ${a}–${b}–${c}` })) },
+      { name: 'Pentatonic pull-offs', tip: 'Down the A minor pentatonic box with a pull-off on every string.', steps: [56, 64, 72, 80].map(b => play({ melody: [1, 2, 3, 4, 5, 6].map(s => gN(s, s === 3 || s === 4 || s === 5 ? 7 : 8, 0.5) + ' ' + gN(s, 5, 0.5)).join(' ') + ' ' + gN(6, 5, 2), pos: 5, bpm: b, title: `Down the box at ${b} bpm` })) },
+    ]),
+    TECH('Trills & legato', 'Pro', 'Fast hammer-on/pull-off combinations and smooth legato runs.', [
+      info('A **trill** is a fast hammer-on/pull-off between two notes: pick once, then hammer, pull, hammer, pull.\n\n**Legato** means playing many notes with as few picks as possible, using hammer-ons, pull-offs and slides.\n\n**Step by step**\n1. Learn the hammer-on and pull-off chapters first.\n2. Trill slowly in eighth notes, then sixteenths.\n3. Keep the notes even: the pull-off notes are often too quiet.'),
+    ], [
+      { name: 'Trills', steps: [[3, 0, 2], [2, 0, 1], [1, 5, 7], [2, 5, 7], [3, 7, 9], [1, 7, 8], [4, 5, 7], [2, 8, 10]].map(([s, a, b], i) => play({ melody: Array.from({ length: 8 }, (_, k) => gN(s, k % 2 ? b : a, 0.5)).join(' ') + ' ' + gN(s, a, 2), bpm: 60 + i * 3, pos: Math.max(0, a - 1), title: `String ${s}: ${a} ↔ ${b}` })) },
+      { name: 'Legato runs', tip: 'Pick only the first note on each string.', steps: [5, 7, 9, 12].map((p, i) => play({ melody: [6, 5, 4, 3, 2, 1].map(s => gN(s, p, 0.5) + ' ' + gN(s, p + 2, 0.5) + ' ' + gN(s, p + (s === 6 || s === 1 || s === 2 ? 3 : 2) + (s === 6 || s === 1 || s === 2 ? 0 : 0), 0.5)).join(' ') + ' ' + gN(1, p, 1.5), pos: p, bpm: 56 + i * 4, title: `Three notes per string at fret ${p}` })) },
+    ]),
+    TECH('Slides', 'Intermediate', 'Glide from one fret to another while keeping the string pressed.', [
+      info('**Slide**: pick a note, then keep pressing and glide your finger along the string to a new fret. The new note sounds without picking.\n\n**Step by step**\n1. Press firmly enough to keep the note ringing, but not so hard that you can’t move.\n2. Move your whole hand, not just the finger.\n3. Stop exactly on the target fret.\n4. Slide **into** a note: start one or two frets below and slide up just before the beat.', { tab: slide(3, 4, 7, 1), pos: 3 }),
+    ], [
+      { name: 'Two-fret slides', steps: [[3, 2, 4], [2, 3, 5], [1, 5, 7], [4, 2, 4], [5, 3, 5], [6, 3, 5], [3, 7, 9], [2, 8, 10]].map(([s, a, b], i) => play({ melody: slide(s, a, b), bpm: 60 + i * 2, pos: Math.max(0, a - 1), wait: i < 4, title: `String ${s}: fret ${a} → ${b}` })) },
+      { name: 'Longer slides', tip: 'Look at the target fret before you move.', steps: [[3, 4, 7], [2, 5, 10], [1, 3, 8], [4, 2, 7], [5, 3, 7], [1, 7, 12]].map(([s, a, b], i) => play({ melody: slide(s, a, b), bpm: 60 + i * 2, pos: Math.max(0, a - 1), title: `String ${s}: fret ${a} → ${b}` })) },
+      { name: 'Slides down', steps: [[3, 4, 2], [2, 5, 3], [1, 7, 5], [3, 9, 7], [2, 10, 8], [1, 12, 7]].map(([s, a, b], i) => play({ melody: slide(s, a, b), bpm: 62 + i * 2, pos: Math.max(0, b - 1), title: `String ${s}: fret ${a} → ${b}` })) },
+      { name: 'Position shifts', tip: 'Use a slide to move between two scale boxes.', steps: [['A3@3 C4@3 D4@3:2', 'A minor: box 1 to box 2'], ['E4@2 G4@2 A4@2:2', 'B string shift'], ['A4@1 C5@1 D5@1:2', 'High e shift'], ['D3@4 E3@4 G3@4:2', 'D string shift']].map(([m, t], i) => play({ melody: m + ' ' + m, pos: 5, bpm: 60 + i * 3, title: t })) },
+    ]),
+    TECH('String bending', 'Pro', 'Push the string sideways to raise the pitch to a target note.', [
+      info('**Bend**: fret a note, pick it, then push the string toward the ceiling (or pull to the floor on low strings) until it reaches the **target pitch**. Most bends are a **whole step**: two frets higher.\n\n**Step by step**\n1. Fret the note with your **3rd finger**, with fingers 1 and 2 behind it on the same string to help push.\n2. Bend from the **wrist**, turning it like opening a door handle, not from the fingers.\n3. First play the target note normally (2 frets up) so you know the sound.\n4. Bend until you match it. The app shows how close you are.'),
+    ], [
+      { name: 'Whole-step bends', tip: 'The card shows which fret to play. Bend up until the app hears the target note.', steps: [['E4@3', 5, 'G string, fret 7'], ['A4@2', 5, 'B string, fret 8'], ['D5@1', 8, 'High e, fret 10'], ['F#4@3', 7, 'G string, fret 9'], ['B4@2', 7, 'B string, fret 10'], ['E5@1', 10, 'High e, fret 12'], ['G4@3', 10, 'G string, fret 10'], ['C5@2', 9, 'B string, fret 11']].map(([n, p, t]) => notes(`${n} ${n} ${n}`, { bend: true, pos: p, title: t })) },
+      { name: 'Bends in licks', steps: [['A4:0.5 C5:0.5 A4:0.5 G4:0.5 A4:2', 'Bend lick 1'], ['E4:0.5 G4:0.5 A4:1 G4:0.5 E4:0.5 D4:2', 'Bend lick 2'], ['C5:0.5 A4:0.5 C5:0.5 D5:2 C5:1 A4:2', 'Bend lick 3'], ['D5:1 C5:0.5 A4:0.5 G4:1 A4:3', 'Bend lick 4']].map(([m, t], i) => play({ melody: m, pos: 5, bpm: 60 + i * 3, wait: true, title: t, text: 'Bend the longest note up from two frets below if you can.' })) },
+    ], { masteryBoost: 0 }),
+    TECH('Natural harmonics', 'Intermediate', 'Bell-like notes made by touching, not pressing, the string.', [
+      info('**Natural harmonic**: touch the string **lightly** right **above** the fret wire (not behind it), pick, then lift the finger. You get a high, bell-like note.\n\n**Step by step**\n1. Start at fret **12**: rest your finger on the string directly over the 12th fret wire.\n2. Don’t press down at all.\n3. Pick firmly near the bridge.\n4. Lift your finger straight after picking.\n5. Fret 7 and fret 5 also have harmonics, higher still.'),
+    ], [
+      { name: 'Fret 12', tip: 'The 12th-fret harmonic is one octave above the open string.', steps: [6, 5, 4, 3, 2, 1].map(s => notes(gN(s, 12) + ' ' + gN(s, 12), { harm: 12, title: `${['', 'High e', 'B', 'G', 'D', 'A', 'Low E'][s]} string, fret 12` })) },
+      { name: 'Fret 7', tip: 'The 7th-fret harmonic is an octave and a fifth above the open string.', steps: [6, 5, 4, 3, 2].map(s => notes(gN(s, 19) + ' ' + gN(s, 19), { harm: 7, title: `${['', 'High e', 'B', 'G', 'D', 'A', 'Low E'][s]} string, fret 7` })) },
+      { name: 'Fret 5', tip: 'The 5th-fret harmonic is two octaves above the open string.', steps: [6, 5, 4, 3].map(s => notes(gN(s, 24) + ' ' + gN(s, 24), { harm: 5, title: `${['', 'High e', 'B', 'G', 'D', 'A', 'Low E'][s]} string, fret 5` })) },
+    ], { masteryBoost: 0 }),
+    TECH('Power chords', 'Beginner', 'The two-finger rock chord on every root.', [
+      info('A **power chord** is root + fifth. **1st finger** on the root, **3rd finger** two frets higher on the next string. Mute the other strings with the underside of your fingers.\n\n**Step by step**\n1. Find the root on the low E string (6th-string chords) or the A string (5th-string chords).\n2. Make the shape and pick only those two strings.\n3. Add the **4th finger** under the 3rd for a fuller three-note version.\n4. Slide the shape without lifting it.', { chordsShow: ['E5', 'A5', 'G5', 'C5'] }),
+    ], [
+      { name: 'Find the shapes', steps: [['E5 A5 D5', 'Open power chords'], ['F5 G5 A5', 'Root on string 6'], ['B5 C5 D5', 'Root on string 5'], ['F#5 G#5 Bb5', 'Sharp and flat roots']].map(([c, t]) => chords(c, { title: t })) },
+      { name: 'Riffs', steps: [['E5:2 G5:2 A5:4', 'D D D D D D D D'], ['A5:4 C5:4 D5:4 A5:4', 'D - D - D D D D'], ['E5:2 D5:2 C5:2 B5:2', 'D D D D D D D D'], ['G5:4 F5:4 C5:4 G5:4', 'D - D U D - D U'], ['D5:2 F5:2 G5:4 D5:2 F5:2 A5:2 G5:2', 'D D D D D D D D'], ['A5:2 G5:2 F5:2 E5:2', 'D D D D D D D D']].map(([c, p], i) => play({ chords: c, strum: p, bpm: 72 + i * 4, title: c.replace(/:\d+/g, '').replace(/ /g, ' → ') })) },
+    ]),
+    TECH('Barre chords', 'Intermediate', 'One finger across all strings: every major and minor chord in two shapes.', [
+      info('A **barre chord** uses your **1st finger** flat across the strings like a capo, with the other fingers making an open shape in front of it.\n\n- **E shape** (root on string 6): F, G, A…\n- **A shape** (root on string 5): B♭, B, C…\n\n**Step by step**\n1. Roll the 1st finger slightly onto its bony side.\n2. Keep it **right behind** the fret.\n3. Thumb behind the neck, opposite your 2nd finger. Squeeze lightly.\n4. Pull back gently with your arm instead of squeezing harder.\n5. Pick string by string and fix any dead note.', { chordsShow: ['F', 'Fm', 'Bb', 'Bm'] }),
+    ], [
+      { name: 'E-shape major', steps: ['F', 'G', 'A', 'F#', 'Ab', 'B'].map(c => chords(c + ' ' + c, { title: c + ' (E shape)' })) },
+      { name: 'E-shape minor', steps: ['Fm', 'Gm', 'Am', 'F#m', 'G#m', 'Bm'].map(c => chords(c + ' ' + c, { title: c })) },
+      { name: 'A-shape major and minor', steps: ['Bb', 'B', 'C', 'Bm', 'Cm', 'C#m', 'D', 'Ebm'].map(c => chords(c + ' ' + c, { title: c })) },
+      { name: 'Barre changes', tip: 'Keep the barre finger touching the strings as you move.', steps: [['F:4 C:4 F:4 C:4', 'F ↔ C'], ['Bm:4 G:4 D:4 A:4', 'Bm in a progression'], ['F:4 Bb:4 C:4 F:4', 'F → B♭ → C'], ['Am:4 F:4 C:4 G:4', 'Pop with F'], ['F#m:4 D:4 A:4 E:4', 'F♯m progression'], ['Cm:4 Ab:4 Bb:4 Cm:4', 'All barre chords']].map(([c, t], i) => play({ chords: c, strum: 'D D D D', bpm: 60 + i * 4, wait: i < 2, title: t })) },
+    ]),
+    TECH('Seventh & colour chords', 'Intermediate', 'sus, add9, 7, maj7, m7 and more: the chords that give songs colour.', [
+      info('Add one note to a chord and it changes colour:\n\n- **7** (dominant seventh): bluesy, wants to move.\n- **maj7**: dreamy, soft.\n- **m7**: smooth, soulful.\n- **sus2 / sus4**: open, floating.\n- **add9**: bright, sparkly.\n\nMost are an open chord with **one finger moved or lifted**.', { chordsShow: ['Cmaj7', 'Am7', 'D7', 'Dsus4'] }),
+    ], [
+      { name: 'Dominant sevenths', steps: [['G7 C7 D7', 'G7, C7, D7'], ['A7 E7 B7', 'A7, E7, B7']].map(([c, t]) => chords(c, { title: t })) },
+      { name: 'Major and minor sevenths', steps: [['Cmaj7 Fmaj7 Gmaj7', 'Major sevenths'], ['Am7 Em7 Dm7', 'Minor sevenths']].map(([c, t]) => chords(c, { title: t })) },
+      { name: 'Sus and add', steps: [['Dsus2 Dsus4 D', 'D family'], ['Asus2 Asus4 A', 'A family'], ['Esus4 E Cadd9', 'E sus and C add9']].map(([c, t]) => chords(c, { title: t })) },
+      { name: 'In progressions', steps: [['Cmaj7:4 Am7:4 Dm7:4 G7:4', 'Jazz-pop'], ['Dsus4:2 D:2 Dsus2:2 D:2 Asus4:2 A:2 G:4', 'Sus movement'], ['G:4 Cadd9:4 Em7:4 D:4', 'Modern pop'], ['A7:4 D7:4 E7:4 A7:4', 'Blues sevenths']].map(([c, t], i) => play({ chords: c, strum: 'D - D U - U D U', bpm: 70 + i * 3, title: t })) },
+    ]),
+    TECH('Fingerpicking patterns', 'Intermediate', 'Thumb and fingers: arpeggios, Travis picking and classical patterns.', [
+      info('**p** = thumb (bass strings 6, 5, 4), **i** = index (string 3), **m** = middle (string 2), **a** = ring (string 1).\n\n**Step by step**\n1. Rest your hand lightly, thumb ahead of the fingers.\n2. Thumb plays the chord’s **root** (T), sometimes another bass note (B).\n3. Fingers pluck **upward into the palm**, not away from the guitar.\n4. Learn the pattern on one chord, then add changes.', { pick: 'T 3 2 1 2 3 2 3', chord: 'C' }),
+    ], [
+      { name: 'Arpeggio patterns', steps: [['T 3 2 1', 'p i m a'], ['T 3 2 1 2 3 2 3', 'Up and down'], ['T 1 2 3 T 1 2 3', 'p a m i'], ['T 3 2 3 1 3 2 3', 'Rolling'], ['T 2 3 1 B 2 3 1', 'Bass swap'], ['T 3+2 1 3+2 B 3+2 1 3+2', 'Pinched pairs']].map(([p, t], i) => play({ chords: 'C:4 Am:4 F:4 G:4', pick: p, bpm: 60 + i * 3, wait: i < 2, title: t })) },
+      { name: 'Travis picking', tip: 'The thumb alternates between two bass strings on every beat. Fingers fill in between.', steps: [['T - B -', 'Thumb only'], ['T 1 B 1', 'Thumb + one finger'], ['T 1 B 2 T 1 B 2', 'Two fingers'], ['T+1 2 B 1 T 2 B 1', 'Full Travis'], ['T 2 B 1 T 2 B 1+2', 'With a pinch'], ['T+1 - B 2 - 1 B -', 'Syncopated Travis']].map(([p, t], i) => play({ chords: 'C:4 C:4 G:4 G:4 Am:4 Am:4 F:4 G:4', pick: p, pickGrid: p.split(' ').length === 4 ? 1 : 0.5, bpm: 60 + i * 3, wait: i < 2, title: t })) },
+      { name: 'Pinches and ballads', steps: [['T+1 3 2 3', 'Pinch on 1'], ['T+1 3 2 3 B+1 3 2 3', 'Pinch on 1 and 3'], ['T 3+2+1 B 3+2+1', 'Bass–chord'], ['T 3 2+1 3 B 3 2+1 3', 'Ballad pick']].map(([p, t], i) => play({ chords: 'Am:4 G:4 F:4 E:4', pick: p, bpm: 62 + i * 3, title: t })) },
+    ]),
+    TECH('Scales on the fretboard', 'Intermediate', 'Major, minor and pentatonic shapes in several positions.', [
+      info('Scales train your fingers and teach you where the notes are. Every sample shows the **tab**.\n\n**Step by step**\n1. One finger per fret.\n2. Alternate-pick (down, up).\n3. Say the note names as you play.\n4. Go up and back down without stopping.'),
+    ], [
+      { name: 'Open position', steps: [['C3', 'major', 0, 1], ['G2', 'major', 0, 2], ['E2', 'natural minor', 0, 2], ['A2', 'natural minor', 0, 2], ['E2', 'minor pentatonic', 0, 2], ['A2', 'blues', 0, 2]].map(([r, sc, p, o], i) => play({ melody: run(r, sc, { oct: o }), pos: p, bpm: 60 + i * 2, wait: true, title: `${r.slice(0, -1)} ${sc}, open` })) },
+      { name: 'Minor pentatonic, five boxes', tip: 'The five boxes of A minor pentatonic join up the whole neck.', steps: [[5, 'A2'], [8, 'C3'], [10, 'D3'], [12, 'E3'], [3, 'G2']].map(([p, r], i) => play({ melody: (() => { const base = parseNote('A2'); const pent = [0, 3, 5, 7, 10]; const lo = GT[0] + p - 1, hi = GT[5] + p + 3; const ns = []; for (let m = lo; m <= hi; m++) if (pent.includes(mod12(m - base))) ns.push(m); return ns.concat(ns.slice(0, -1).reverse()).map(m => noteName(m) + ':0.5').join(' '); })(), pos: p, bpm: 60 + i * 2, title: i === 4 ? 'Box 5, fret 3 (the same shape is at fret 15)' : `Box ${i + 1}, fret ${p}` })) },
+      { name: 'Major scale shapes', steps: [['G2', 3], ['A2', 5], ['C3', 8], ['D3', 10]].map(([r, p], i) => play({ melody: run(r, 'major', { oct: 2, dur: 0.5 }), pos: p - 1, bpm: 60 + i * 3, title: `${r.slice(0, -1)} major, fret ${p}` })) },
+      { name: 'Modes and colours', steps: [['D3', 'dorian', 10], ['G2', 'mixolydian', 3], ['A2', 'harmonic minor', 5], ['E2', 'major pentatonic', 0]].map(([r, sc, p], i) => play({ melody: run(r, sc, { oct: 2, dur: 0.5 }), pos: p, bpm: 60 + i * 3, title: `${r.slice(0, -1)} ${sc}` })) },
+    ]),
+  ]);
+
+  /* ======================================================================
+     PIANO
+     ====================================================================== */
+  const fiveFinger = (k, minor) => { const r = rootMidi(k, 60), iv = minor ? [0, 2, 3, 5, 7] : [0, 2, 4, 5, 7]; const up = iv.map(i => r + i); return up.concat(up.slice(0, -1).reverse()).map((m, i, a) => nm(m, k) + (i === a.length - 1 ? ':2' : '')).join(' '); };
+  const arp = (k, q, oct = 2) => { const r = rootMidi(k, 48), iv = q === 'm' ? [0, 3, 7] : q === '7' ? [0, 4, 7, 10] : [0, 4, 7]; const up = []; for (let o = 0; o < oct; o++) iv.forEach(i => up.push(r + 12 * o + i)); up.push(r + 12 * oct); const all = up.concat(up.slice(0, -1).reverse()); return all.map((m, i) => nm(m, k) + ':' + (i === all.length - 1 ? 2 : 0.5)).join(' '); };
+  const chordOf = (k, deg, minorKey) => keyInfo(minorKey ? k + 'm' : k).chords[deg];
+  const progIn = (k, degs, beats = 4) => degs.map(d => (typeof d === 'string' ? d : chordOf(k, d)) + ':' + beats).join(' ');
+  const inv = k => { const c = k; const i = keyInfo(k).scale; const third = pcName(i[2], FLATS.has(k)), fifth = pcName(i[4], FLATS.has(k)); return `${c} ${c}/${third} ${c}/${fifth}`; };
+
+  TR('piano', 'px', 'Technique library', 'target', 'Every piano technique in depth, in all 12 keys, with many samples.', [
+    TECH('Five-finger positions', 'Beginner', 'Fingers 1–5 on five neighbouring notes, in all 12 major and minor keys.', [
+      info('A **five-finger position** puts one finger on each of five neighbouring notes: **thumb (1) on the key note**, little finger (5) on the fifth.\n\n**Step by step**\n1. Curve your fingers as if holding a ball.\n2. Play from the knuckles, with the wrist level and relaxed.\n3. Each note equally loud and even.\n4. Black keys: move your hand slightly **into** the keys so the fingers reach.', { keys: { lo: 60, hi: 72, notes: [60, 62, 64, 65, 67] } }),
+    ], [
+      { name: 'Major, white-key keys', steps: ['C', 'G', 'F', 'D', 'A', 'E'].map((k, i) => play({ melody: fiveFinger(k) + ' ' + fiveFinger(k), bpm: 66 + i * 2, wait: i < 3, title: nice(k) + ' major' })) },
+      { name: 'Major, black-key keys', steps: ['B', 'F#', 'Db', 'Ab', 'Eb', 'Bb'].map((k, i) => play({ melody: fiveFinger(k) + ' ' + fiveFinger(k), bpm: 64 + i * 2, wait: i < 3, title: nice(k) + ' major' })) },
+      { name: 'Minor', steps: ['A', 'D', 'E', 'C', 'G', 'F', 'B', 'F#'].map((k, i) => play({ melody: fiveFinger(k, true) + ' ' + fiveFinger(k, true), bpm: 64 + i * 2, wait: i < 2, title: nice(k) + ' minor' })) },
+    ]),
+    TECH('Major scales', 'Beginner', 'All 12 major scales with the thumb-under crossing.', [
+      info('A major scale has 8 notes, so the hand must **cross**: right hand plays 1-2-3, **thumb under** to the 4th note, then 1-2-3-4-5.\n\n**Step by step**\n1. Learn C, G, D, A, E first: all use fingering 1-2-3-1-2-3-4-5.\n2. Pass the thumb under **early**, while finger 3 is still down, so there’s no gap.\n3. Keep the wrist level: don’t twist it when the thumb crosses.\n4. F major: 1-2-3-4-1-2-3-4 (thumb crosses after B♭).\n5. Black-key scales: put fingers 2-3 and 2-3-4 on the groups of black keys.', { keys: { lo: 60, hi: 72, notes: [60, 62, 64, 65, 67, 69, 71, 72] } }),
+    ], [
+      { name: 'Sharp keys', tip: 'C, G, D, A and E all use 1-2-3, thumb under, 1-2-3-4-5.', steps: ['C', 'G', 'D', 'A', 'E', 'B'].map((k, i) => play({ melody: scaleRun(k, 'major'), bpm: 66 + i * 2, wait: i < 3, title: nice(k) + ' major' })) },
+      { name: 'Flat keys', tip: 'For F, the right-hand thumb crosses after B♭: 1-2-3-4, 1-2-3-4.', steps: ['F', 'Bb', 'Eb', 'Ab', 'Db', 'F#'].map((k, i) => play({ melody: scaleRun(k, 'major'), bpm: 64 + i * 2, wait: i < 3, title: nice(k) + ' major' })) },
+      { name: 'Two octaves', tip: 'Thumb under twice going up, finger 3 over twice coming down.', steps: ['C', 'G', 'D', 'F', 'A', 'Bb'].map((k, i) => play({ melody: scaleRun(k, 'major', { oct: 2, lo: 48, dur: 0.5 }), bpm: 60 + i * 3, title: nice(k) + ' major, two octaves' })) },
+    ]),
+    TECH('Minor scales', 'Intermediate', 'Natural and harmonic minor in 12 keys.', [
+      info('Two kinds of minor scale:\n\n- **Natural minor**: the major scale started on its 6th note (A minor = the white notes from A).\n- **Harmonic minor**: natural minor with the **7th raised**, giving the famous exotic step near the top.\n\nFingering is mostly the same as the major scale on the same key note.', { keys: { lo: 57, hi: 69, notes: [57, 59, 60, 62, 64, 65, 68, 69] } }),
+    ], [
+      { name: 'Natural minor', steps: MINOR12.slice(0, 8).map((k, i) => play({ melody: scaleRun(k, 'natural minor', { lo: 57 }), bpm: 64 + i * 2, wait: i < 3, title: nice(k) + ' natural minor' })) },
+      { name: 'Harmonic minor', tip: 'Listen for the wide step between the 6th and 7th notes.', steps: MINOR12.map((k, i) => play({ melody: scaleRun(k, 'harmonic minor', { lo: 57 }), bpm: 62 + i, wait: i < 3, title: nice(k) + ' harmonic minor' })) },
+    ]),
+    TECH('Chromatic scale', 'Intermediate', 'Every black and white key in a row.', [
+      info('The **chromatic scale** plays every key, black and white.\n\n**Fingering**: thumb on every white key, **finger 3 on every black key**. Where two white keys sit together (E–F, B–C), use 1-2.\n\nKeep the hand close to the black keys and move smoothly.'),
+    ], [
+      { name: 'One octave', steps: ['C4', 'D4', 'E4', 'F4', 'G4', 'A4'].map((r, i) => play({ melody: run(r, 'chromatic', { dur: 0.5 }), bpm: 60 + i * 3, wait: i < 2, title: 'From ' + r.slice(0, -1) })) },
+      { name: 'Two octaves', steps: ['C3', 'F3', 'G3', 'A3'].map((r, i) => play({ melody: run(r, 'chromatic', { oct: 2, dur: 0.5 }), bpm: 60 + i * 4, title: 'Two octaves from ' + r.slice(0, -1) })) },
+    ]),
+    TECH('Triads & inversions', 'Beginner', 'Every major and minor chord in root position, 1st and 2nd inversion.', [
+      info('A **triad** has three notes: root, 3rd, 5th. You can stack them three ways:\n\n- **Root position**: root at the bottom (C–E–G).\n- **1st inversion**: 3rd at the bottom (E–G–C), written C/E.\n- **2nd inversion**: 5th at the bottom (G–C–E), written C/G.\n\n**Step by step**: play root position with fingers 1-3-5, then move each note up one chord-note at a time. Use 1-2-5 or 1-3-5 for inversions.', { chordsShow: ['C', 'C/E', 'C/G'] }),
+    ], [
+      { name: 'Major triads', steps: KEYS12.map(k => chords(inv(k), { title: nice(k) + ': root, 1st, 2nd' })) },
+      { name: 'Minor triads', steps: ['A', 'D', 'E', 'B', 'C', 'G', 'F', 'F#'].map(k => chords(`${k}m ${k}m/${pcName(parsePc(k) + 3, FLATS.has(k))} ${k}m/${pcName(parsePc(k) + 7, FLATS.has(k))}`, { title: nice(k) + ' minor: root, 1st, 2nd' })) },
+      { name: 'Smooth voice leading', tip: 'Choose the inversion that keeps your hand still.', steps: [['C:4 F/C:4 G/B:4 C:4', 'C – F – G – C, hand still'], ['G:4 C/G:4 D/F#:4 G:4', 'In G'], ['Am:4 Dm/A:4 E/G#:4 Am:4', 'In A minor'], ['C:4 G/B:4 Am:4 F/A:4', 'Pop, hand still']].map(([c, t], i) => play({ chords: c, bpm: 64 + i * 3, wait: true, title: t })) },
+    ]),
+    TECH('Arpeggios', 'Intermediate', 'Broken chords across two octaves in many keys.', [
+      info('An **arpeggio** plays the notes of a chord one after another, up and down.\n\n**Step by step**\n1. Right hand: 1-2-3, then thumb under to the next root (1-2-3-5 at the top).\n2. Rotate the wrist slightly in the direction you’re moving.\n3. Keep the thumb crossing smooth and quick.'),
+    ], [
+      { name: 'Major', steps: ['C', 'G', 'F', 'D', 'A', 'E', 'Bb', 'Eb'].map((k, i) => play({ melody: arp(k, ''), bpm: 56 + i * 2, wait: i < 2, title: nice(k) + ' major' })) },
+      { name: 'Minor', steps: ['A', 'E', 'D', 'C', 'G', 'B', 'F', 'F#'].map((k, i) => play({ melody: arp(k, 'm'), bpm: 56 + i * 2, wait: i < 2, title: nice(k) + ' minor' })) },
+      { name: 'Dominant seventh', steps: ['G', 'C', 'D', 'F', 'A', 'E'].map((k, i) => play({ melody: arp(k, '7'), bpm: 56 + i * 2, title: nice(k) + '7' })) },
+    ]),
+    TECH('Seventh chords', 'Intermediate', 'maj7, 7, m7 and m7♭5 in every key.', [
+      info('Add the **7th** to a triad:\n\n- **maj7**: C–E–G–B, dreamy.\n- **7**: C–E–G–B♭, bluesy.\n- **m7**: C–E♭–G–B♭, smooth.\n- **m7♭5**: C–E♭–G♭–B♭, tense.\n\nPlay with fingers 1-2-3-5.', { chordsShow: ['Cmaj7', 'C7', 'Cm7'] }),
+    ], [
+      { name: 'One root, all colours', steps: ['C', 'F', 'G', 'D', 'A', 'E', 'Bb', 'Eb'].map(k => chords(`${k}maj7 ${k}7 ${k}m7`, { title: `${nice(k)}: maj7, 7, m7` })) },
+      { name: 'Around the cycle', tip: 'Dominant sevenths around the circle of fifths.', steps: [['C7 F7 Bb7 Eb7', 'C7 → E♭7'], ['Ab7 Db7 F#7 B7', 'A♭7 → B7'], ['E7 A7 D7 G7', 'E7 → G7']].map(([c, t]) => chords(c, { title: t })) },
+    ]),
+    TECH('Left-hand patterns', 'Intermediate', 'Root, root–fifth, broken chords, Alberti, octaves and stride.', [
+      info('The left hand is the **band** behind the melody. Learn each pattern on simple progressions.\n\n**Step by step**\n1. Learn the pattern on one chord.\n2. Add the progression slowly with Wait for me.\n3. Keep the left hand quieter than a melody would be.'),
+    ], [
+      { name: 'Root and root–fifth', steps: [['T - - -', 'C'], ['T - B -', 'G'], ['T B T B', 'F'], ['T - B B', 'D']].map(([p, k], i) => play({ chords: progIn(k, [0, 3, 4, 0]), pick: p, pickGrid: 1, pickOct: -12, bpm: 66 + i * 3, wait: i < 2, title: `${p} in ${nice(k)}` })) },
+      { name: 'Broken chords', steps: [['T B 1 B', 'C'], ['1 2 3 2', 'G'], ['T 2 3 2 B 2 3 2', 'F'], ['T B 1 2 3 2 1 B', 'Am']].map(([p, k], i) => play({ chords: /m$/.test(k) ? 'Am:4 F:4 C:4 G:4' : progIn(k, [0, 5, 3, 4]), pick: p, pickOct: -12, bpm: 62 + i * 3, title: `Broken chord in ${nice(k)}` })) },
+      { name: 'Alberti bass', tip: 'Bottom–top–middle–top: 1 3 2 3.', steps: ['C', 'G', 'F', 'D', 'Bb', 'A'].map((k, i) => play({ chords: progIn(k, [0, 3, 4, 0]), pick: '1 3 2 3 1 3 2 3', pickOct: -12, bpm: 64 + i * 3, wait: i < 2, title: `Alberti in ${nice(k)}` })) },
+      { name: 'Octaves and stride', tip: 'Stride: bass note on 1 and 3, chord on 2 and 4. Jump quickly.', steps: [['T+B - T+B -', 'C', 'Octave bass'], ['T 1+2+3 B 1+2+3', 'F', 'Stride'], ['T 1+2+3 B 1+2+3', 'G', 'Stride in G'], ['T+B 1+2+3 T+B 1+2+3', 'C', 'Octave stride']].map(([p, k, t], i) => play({ chords: progIn(k, [0, 5, 1, 4]), pick: p, pickGrid: 1, bpm: 66 + i * 3, title: t })) },
+    ]),
+    TECH('Progressions in all keys', 'Pro', 'I–IV–V–I, I–V–vi–IV and ii–V–I in many keys.', [
+      info('Playing the same progression in many keys trains your hands to find chords **by shape and number**, not by name.\n\n- **I–IV–V–I**: the basic cadence.\n- **I–V–vi–IV**: the pop progression.\n- **ii–V–I**: the jazz progression.\n\nUse inversions so your hand moves as little as possible.'),
+    ], [
+      { name: 'I–IV–V–I', steps: KEYS12.map((k, i) => play({ chords: progIn(k, [0, 3, 4, 0]), bpm: 66 + (i % 4) * 3, wait: i < 4, title: nice(k) + ' major' })) },
+      { name: 'I–V–vi–IV', steps: ['C', 'G', 'D', 'A', 'F', 'Bb', 'Eb', 'E'].map((k, i) => play({ chords: progIn(k, [0, 4, 5, 3]), bpm: 70 + (i % 4) * 3, title: nice(k) + ' pop' })) },
+      { name: 'ii–V–I', steps: ['C', 'F', 'Bb', 'Eb', 'G', 'D'].map((k, i) => { const c = keyInfo(k).chords; return play({ chords: `${c[1]}7:4 ${c[4]}7:4 ${c[0]}maj7:8`, bpm: 68 + i * 2, title: nice(k) + ' ii–V–I' }); }) },
+    ]),
+    TECH('Trills & ornaments', 'Pro', 'Fast, even alternation between neighbouring notes.', [
+      info('A **trill** alternates quickly between two neighbouring notes. A **turn** circles a note: above, note, below, note.\n\n**Step by step**\n1. Use fingers 2-3 or 1-3 (strongest pairs).\n2. Play from the fingers, close to the keys.\n3. Start slowly and evenly, then speed up.'),
+    ], [
+      { name: 'Trills', steps: [['C4', 'D4'], ['E4', 'F4'], ['G4', 'A4'], ['D4', 'E4'], ['F4', 'G4'], ['B4', 'C5']].map(([a, b], i) => play({ melody: Array.from({ length: 8 }, (_, k) => (k % 2 ? b : a) + ':0.5').join(' ') + ' ' + a + ':2', bpm: 60 + i * 4, title: `${a.slice(0, -1)} ↔ ${b.slice(0, -1)}` })) },
+      { name: 'Turns', steps: [['D4 C4 B3 C4', 'Turn on C'], ['A4 G4 F#4 G4', 'Turn on G'], ['F4 E4 D4 E4', 'Turn on E'], ['B4 A4 G#4 A4', 'Turn on A']].map(([t, n], i) => play({ melody: t.split(' ').map(x => x + ':0.5').join(' ') + ' ' + t.split(' ')[3] + ':2 ' + t.split(' ').map(x => x + ':0.5').join(' ') + ' ' + t.split(' ')[3] + ':2', bpm: 60 + i * 3, title: n })) },
+    ]),
+  ]);
+
+  /* ======================================================================
+     UKULELE
+     ====================================================================== */
+  TR('ukulele', 'ux', 'Technique library', 'target', 'Every ukulele technique in depth, each with many samples from easy to hard.', [
+    TECH('Chord changes', 'Beginner', 'Switch between ukulele chords quickly and cleanly.', [
+      info('**Step by step**\n1. Find a finger that stays or slides between the two chords.\n2. Lift all fingers together, just a little.\n3. Strum on beat 1 even if the chord isn’t perfect. Rhythm first.', { chordsShow: ['C', 'Am', 'F', 'G'] }),
+    ], changeGroups(['C Am', 'C F', 'Am F', 'F G', 'C G', 'G Em', 'Am Dm', 'G7 C', 'A D', 'D G', 'Em Am', 'F C'],
+      ['C Am F G', 'C G Am F', 'G Em C D', 'F C G7 C', 'A D E7 A', 'Am F C G'])),
+    TECH('Strumming patterns', 'Beginner', 'From simple downs to island, syncopated and sixteenth patterns.', [
+      info('Strum with the side of your **index finger** near where the neck meets the body.\n\n**Step by step**\n1. Down-strums with the nail, up-strums with the fleshy pad.\n2. Swing from the wrist like shaking water off your hand.\n3. Keep the hand moving all the time.\n\n' + TIMING_NOTE, { strum: 'D - D U - U D U', chord: 'C' }),
+    ], strumGroups('C', [['C:4 Am:4 F:4 G:4', 'D - D U - U D U'], ['C:4 G:4 Am:4 F:4', 'D - - U - U D U'], ['F:4 C:4 G7:4 C:4', 'D - D U D - D U'], ['G:4 Em:4 C:4 D:4', 'D U D U D U D U'], ['A:4 D:4 E7:4 A:4', 'D - D U - U D U']])),
+    TECH('Chucks & muted strums', 'Intermediate', 'The ukulele "chuck": a percussive snare sound.', [
+      info('**Chuck**: strum down and, at the same moment, land the **side of your palm** on the strings to stop them. It sounds like a snare drum: “chk”.\n\nShown as **x**. Most often on beats 2 and 4.\n\n**Step by step**\n1. Practise the chuck alone, four times per bar.\n2. Then D – x – D – x –.\n3. Then add up-strums around it.', { strum: 'D - x U D - x U', chord: 'C' }),
+    ], [
+      { name: 'Chuck basics', steps: [['x - x - x - x -', 'C'], ['D - x - D - x -', 'C'], ['D - x U D - x U', 'Am'], ['D U x U D U x U', 'F'], ['D - x U - U x U', 'G'], ['D D x D D D x D', 'C']].map(([p, c], i) => drill(p, { chord: c, bpm: 70 + i * 3, title: p })) },
+      { name: 'With changes', steps: [['C:4 Am:4 F:4 G:4', 'D - x U D - x U'], ['C:4 G:4 Am:4 F:4', 'D U x U D U x U'], ['Am:4 F:4 C:4 G:4', 'D - x U - U x U'], ['F:4 G:4 C:4 C:4', 'D D x D D D x D']].map(([c, p], i) => play({ chords: c, strum: p, bpm: 76 + i * 3, title: c.replace(/:\d+/g, '').replace(/ /g, ' → ') })) },
+    ]),
+    TECH('Fingerpicking patterns', 'Intermediate', 'Thumb and fingers on four strings: rolls, pinches and Travis-style patterns.', [
+      info('On ukulele: **thumb** plays string 4 (and often 3), **index** string 2, **middle** string 1.\n\n**Step by step**\n1. Rest your hand lightly with the thumb on string 4.\n2. Pluck each string alone, evenly.\n3. Learn the pattern on C, then add changes.', { pick: '4 3 2 1', chord: 'C' }),
+    ], [
+      { name: 'Rolls', steps: [['4 3 2 1', 'Up roll'], ['1 2 3 4', 'Down roll'], ['4 3 2 1 2 3 2 3', 'Up and back'], ['4 2 3 1', 'Skip roll'], ['3 2 1 2 4 2 1 2', 'Waterfall'], ['4 1 3 1 2 1 3 1', 'Pedal on 1']].map(([p, t], i) => play({ chords: 'C:4 Am:4 F:4 G:4', pick: p, bpm: 60 + i * 3, wait: i < 2, title: t })) },
+      { name: 'Pinches and Travis', steps: [['4+1 3 2 3', 'Pinch roll'], ['4+1 - 3+2 -', 'Pinch pairs'], ['4 2 3 1', 'Alternating thumb'], ['4+1 2 3 1 4 2 3 1', 'Travis-style'], ['4 3+2+1 3 3+2+1', 'Thumb + chord'], ['4+1 - 2 - 3+1 - 2 -', 'Ballad pinch']].map(([p, t], i) => play({ chords: 'C:4 G:4 Am:4 F:4', pick: p, bpm: 60 + i * 3, title: t })) },
+    ]),
+    TECH('Single notes & scales', 'Beginner', 'Melodies and scales on the fretboard, with alternate picking.', [
+      info('Pick single notes with your thumb or index finger, or alternate thumb (down) and index (up).\n\n**Step by step**\n1. One finger per fret in the first position (fingers 1-2-3 on frets 1-2-3).\n2. Say the note names as you go.\n3. Keep it even: same loudness, same spacing.'),
+    ], [
+      { name: 'Open strings and frets', steps: [4, 3, 2, 1].map(s => play({ melody: [0, 2, 3, 2, 0, 2, 3, 2].map(f => uN(s, f, 0.5)).join(' ') + ' ' + uN(s, 0, 2), bpm: 62, wait: true, title: ['', 'A string', 'E string', 'C string', 'G string'][s] })) },
+      { name: 'Scales', steps: [['C4', 'major'], ['A4', 'minor pentatonic'], ['G4', 'major'], ['A4', 'natural minor'], ['C4', 'major pentatonic'], ['F4', 'major']].map(([r, sc], i) => play({ melody: run(r, sc, { dur: 0.5 }), bpm: 60 + i * 3, wait: i < 2, title: `${r.slice(0, -1)} ${sc}` })) },
+    ]),
+    TECH('Hammer-ons, pull-offs & slides', 'Intermediate', 'Legato techniques on ukulele.', [
+      info('- **Hammer-on**: pick a note, then hammer a finger onto a higher fret to sound the next note.\n- **Pull-off**: pick the higher note, flick the finger off to sound the lower one.\n- **Slide**: keep pressing and glide to a new fret.\n\nOnly the first note is picked.'),
+    ], [
+      { name: 'Hammer-ons', steps: [[3, 0, 2], [2, 0, 1], [1, 0, 2], [1, 0, 3], [2, 1, 3], [4, 0, 2]].map(([s, a, b], i) => play({ melody: Array.from({ length: 4 }, () => uN(s, a, 0.5) + ' ' + uN(s, b, 1.5)).join(' '), bpm: 60 + i * 3, wait: i < 2, title: `String ${s}: ${a} → ${b}` })) },
+      { name: 'Pull-offs', steps: [[3, 2, 0], [2, 1, 0], [1, 2, 0], [1, 3, 0], [2, 3, 1], [4, 2, 0]].map(([s, a, b], i) => play({ melody: Array.from({ length: 4 }, () => uN(s, a, 0.5) + ' ' + uN(s, b, 1.5)).join(' '), bpm: 60 + i * 3, wait: i < 2, title: `String ${s}: ${a} → ${b}` })) },
+      { name: 'Slides', steps: [[1, 3, 5], [1, 5, 7], [2, 3, 5], [3, 2, 4], [1, 7, 5], [2, 5, 3]].map(([s, a, b], i) => play({ melody: Array.from({ length: 3 }, () => uN(s, a, 1) + ' ' + uN(s, b, 3)).join(' '), bpm: 60 + i * 3, title: `String ${s}: ${a} → ${b}` })) },
+    ]),
+    TECH('Barre chords', 'Intermediate', 'B♭, B, D, E and moving barre shapes.', [
+      info('On ukulele a barre covers only four strings, so it is easier than on guitar.\n\n**Step by step**\n1. Lay the 1st finger flat across all four strings, right behind the fret.\n2. Roll it slightly onto its side.\n3. Thumb behind the neck.\n4. Pick each string to check it rings.', { chordsShow: ['Bb', 'B', 'Bm', 'D'] }),
+    ], [
+      { name: 'Shapes', steps: ['Bb', 'B', 'Bm', 'C#m', 'D', 'Eb', 'E', 'Cm'].map(c => chords(c + ' ' + c, { title: c })) },
+      { name: 'Barre changes', steps: [['F:4 Bb:4 C:4 F:4', 'F → B♭ → C'], ['G:4 Bm:4 C:4 D:4', 'With Bm'], ['D:4 A:4 Bm:4 G:4', 'D progression'], ['E:4 A:4 B7:4 E:4', 'E major']].map(([c, t], i) => play({ chords: c, strum: 'D D D D', bpm: 62 + i * 4, wait: i < 2, title: t })) },
+    ]),
+    TECH('Natural harmonics', 'Intermediate', 'Bell tones at fret 12, 7 and 5.', [
+      info('Touch the string **lightly right above** the 12th fret wire, pluck, then lift your finger. You get a bell-like note an octave higher. Fret 7 gives a higher one still.'),
+    ], [
+      { name: 'Fret 12', steps: [4, 3, 2, 1].map(s => notes(uN(s, 12) + ' ' + uN(s, 12), { harm: 12, title: ['', 'A string', 'E string', 'C string', 'G string'][s] + ', fret 12' })) },
+      { name: 'Fret 7', steps: [4, 3, 2, 1].map(s => notes(uN(s, 19) + ' ' + uN(s, 19), { harm: 7, title: ['', 'A string', 'E string', 'C string', 'G string'][s] + ', fret 7' })) },
+    ], { masteryBoost: 0 }),
+  ]);
+
+  /* ======================================================================
+     SINGING
+     ====================================================================== */
+  const iv = (lo, semis, dir = 1) => { const out = []; [0, 2, 4, 5, 7].forEach(o => { const a = lo + o; out.push(noteName(a), noteName(a + dir * semis)); }); return out.join(' '); };
+  const IVN = { 2: 'Major 2nd', 3: 'Minor 3rd', 4: 'Major 3rd', 5: 'Perfect 4th', 7: 'Perfect 5th', 9: 'Major 6th', 12: 'Octave' };
+  const vScale = (k, sc, syl = 'ah', d = 1) => scaleRun(k, sc, { lo: 53, dur: d }).split(' ').map(t => t + ':' + syl).join(' ');
+  const vArp = (r, q, syl) => { const m = parseNote(r), i = q === 'm' ? [0, 3, 7, 12] : q === '7' ? [0, 4, 7, 10] : [0, 4, 7, 12]; const all = i.concat(i.slice(0, -1).reverse()); return all.map((x, k) => noteName(m + x) + ':' + (k === all.length - 1 ? 2 : 1) + ':' + syl).join(' '); };
+  const run5 = (r, d, syl) => { const m = parseNote(r); const all = [0, 2, 4, 5, 7, 5, 4, 2, 0]; return all.map((x, k) => noteName(m + x) + ':' + (k === all.length - 1 ? 2 : d) + ':' + syl).join(' '); };
+
+  TR('voice', 'vx', 'Technique library', 'target', 'Every singing technique in depth, each with many samples from easy to hard.', [
+    TECH('Pitch matching', 'Beginner', 'Hear a note and sing it back, from easy to wide jumps.', [
+      info('Matching pitch is the base of all singing.\n\n**Step by step**\n1. Listen to the note. Hum it quietly inside your head.\n2. Sing “ah” or “ee” softly.\n3. Watch the needle: **left = flat (too low)**, **right = sharp (too high)**.\n4. Slide slowly toward the middle and hold.\n\nThe notes are moved into your vocal range automatically. Run **Find my range** in the singing course first for the best fit.'),
+    ], [
+      { name: 'Close notes', steps: ['C4 D4 E4 D4 C4', 'G3 A3 B3 A3 G3', 'E4 F4 G4 F4 E4', 'D4 E4 F#4 E4 D4'].map(l => match(l, { title: l.split(' ').map(n => n.replace(/\d/, '')).join(' – ') })) },
+      { name: 'Bigger steps', steps: ['C4 E4 G4 E4 C4', 'A3 C4 E4 C4 A3', 'D4 F#4 A4 F#4 D4', 'G3 B3 D4 G4 D4'].map(l => match(l, { title: l.split(' ').map(n => n.replace(/\d/, '')).join(' – ') })) },
+      { name: 'Jumps', steps: ['C4 G4 C4 A4', 'E4 B3 G4 C4', 'D4 A4 F4 C5', 'G3 E4 C4 A4'].map(l => match(l, { title: 'Jumps: ' + l.split(' ').map(n => n.replace(/\d/, '')).join(' – ') })) },
+      { name: 'From memory', tip: 'No cue note. Sing the note from memory, then check the needle.', steps: ['C4 C4 C4', 'G4 G4', 'A4 E4', 'C4 G4 E4'].map(l => match(l, { noCue: true, title: 'No cue: ' + l.split(' ').map(n => n.replace(/\d/, '')).join(' – ') })) },
+    ], { masteryBoost: 0 }),
+    TECH('Intervals', 'Intermediate', 'Sing every interval up and down: 2nds to octaves.', [
+      info('An **interval** is the distance between two notes. Singers learn each one by sound, often with a song that starts with it:\n\n- Major 2nd: *Happy Birthday* (“Hap-py”)\n- Major 3rd: *When the Saints* (“Oh when”)\n- Perfect 4th: *Here Comes the Bride*\n- Perfect 5th: *Twinkle Twinkle* (“Twin-kle, twin-kle”)\n- Octave: *Somewhere over the Rainbow* (“Some-where”)\n\nEach sample sings the same interval from five different starting notes.'),
+    ], [
+      { name: 'Going up', steps: [2, 4, 3, 5, 7, 9, 12].map(s => match(iv(55, s), { title: IVN[s] + ' up' })) },
+      { name: 'Going down', steps: [2, 4, 3, 5, 7, 12].map(s => match(iv(67, s, -1), { title: IVN[s] + ' down' })) },
+    ], { masteryBoost: 0 }),
+    TECH('Scales', 'Beginner', 'Sing major and minor scales in many keys and on different vowels.', [
+      info('Scales train your ear and smooth out the jumps between your registers.\n\n**Step by step**\n1. Sing on one vowel at a time: “ah”, “oo”, “ee”.\n2. Keep each note the same size and loudness.\n3. Don’t reach up for high notes: imagine them **on the same level** as the low ones.'),
+    ], [
+      { name: 'Major on “ah”', steps: ['C', 'D', 'E', 'F', 'G'].map((k, i) => sing({ melody: vScale(k, 'major'), bpm: 72 + i * 2, title: nice(k) + ' major' })) },
+      { name: 'Other vowels', steps: [['C', 'oo'], ['D', 'ee'], ['F', 'oh'], ['G', 'ay']].map(([k, v], i) => sing({ melody: vScale(k, 'major', v), bpm: 76 + i * 2, title: `${nice(k)} major on “${v}”` })) },
+      { name: 'Minor and pentatonic', steps: [['A', 'natural minor'], ['D', 'natural minor'], ['C', 'major pentatonic'], ['A', 'minor pentatonic'], ['E', 'harmonic minor']].map(([k, sc], i) => sing({ melody: vScale(k, sc), bpm: 72 + i * 2, title: `${nice(k)} ${sc}` })) },
+    ]),
+    TECH('Arpeggios', 'Intermediate', 'Leap cleanly between chord notes.', [
+      info('An **arpeggio** sings the notes of a chord: 1–3–5–8. It trains accurate leaps.\n\n**Step by step**\n1. Hear the chord in your head first.\n2. Keep the vowel the same on every note.\n3. Aim for the centre of each note; don’t slide.'),
+    ], [
+      { name: 'Major', steps: ['C4', 'D4', 'E4', 'F4', 'G3', 'A3'].map((r, i) => sing({ melody: vArp(r, '', i % 2 ? 'oh' : 'ah'), bpm: 72 + i * 2, title: r.replace(/\d/, '') + ' major' })) },
+      { name: 'Minor', steps: ['A3', 'D4', 'E4', 'C4', 'G3'].map((r, i) => sing({ melody: vArp(r, 'm', 'ah'), bpm: 72 + i * 2, title: r.replace(/\d/, '') + ' minor' })) },
+      { name: 'Seventh chords', steps: ['G3', 'C4', 'D4', 'A3'].map((r, i) => sing({ melody: vArp(r, '7', 'ah'), bpm: 72 + i * 2, title: r.replace(/\d/, '') + '7' })) },
+    ]),
+    TECH('Breath & sustain', 'Beginner', 'Long, steady notes powered by low breathing.', [
+      info('**Breath support** means breathing low and controlling how fast the air leaves.\n\n**Step by step**\n1. Breathe in through the nose: your belly and lower ribs expand, shoulders stay down.\n2. Hiss “sss” slowly for as long as you can. That is the control you want.\n3. Now sing a note with the same slow, even air.\n4. Keep the pitch steady: the line on the screen should stay flat.'),
+    ], [
+      { name: 'Steady notes', steps: [4, 5, 6, 8, 10, 12].map(s => sustain({ seconds: s, title: `${s} seconds` })) },
+      { name: 'Crescendo', tip: 'Start soft and grow louder, without the pitch going sharp.', steps: [5, 6, 8, 10].map(s => sustain({ seconds: s, mode: 'crescendo', title: `Grow over ${s} seconds` })) },
+      { name: 'Endurance', steps: [12, 15, 18, 20].map(s => sustain({ seconds: s, title: `${s} seconds` })) },
+    ], { masteryBoost: 0 }),
+    TECH('Vibrato', 'Pro', 'A natural, even wobble in long notes.', [
+      info('**Vibrato** is a gentle, regular wave in the pitch, about 5–6 waves per second. It comes from a relaxed throat and steady breath, not from shaking.\n\n**Step by step**\n1. Sing a steady note first.\n2. Gently pulse the note slowly: “ah-ah-ah-ah”, without stopping the sound.\n3. Speed the pulses up until they blend into a wave.\n4. Let it come at the end of long notes first.'),
+    ], [
+      { name: 'Slow pulses', steps: [['C4', 'D4', 'C4', 'D4'], ['E4', 'F4', 'E4', 'F4'], ['G3', 'A3', 'G3', 'A3']].map(([a, b], i) => sing({ melody: Array.from({ length: 4 }, () => `${a}:0.5:ah ${b}:0.5:_`).join(' ') + ` ${a}:2:_`, bpm: 60 + i * 6, title: `Pulse ${a.replace(/\d/, '')} – ${b.replace(/\d/, '')}` })) },
+      { name: 'Vibrato on long notes', steps: [5, 6, 8, 10].map(s => sustain({ seconds: s, mode: 'vibrato', title: `${s} seconds with vibrato` })) },
+    ], { masteryBoost: 0 }),
+    TECH('Agility & runs', 'Intermediate', 'Fast, clean five- and nine-note runs.', [
+      info('**Agility** is singing quick notes cleanly, like in riffs and runs.\n\n**Step by step**\n1. Learn the run slowly, every note clear.\n2. Use a light voice; heavy voices can’t move fast.\n3. Speed up a little each time with the **Faster** button.'),
+    ], [
+      { name: 'Five-note runs', steps: [['C4', 1], ['D4', 1], ['E4', 0.75], ['F4', 0.75], ['G3', 0.5], ['A3', 0.5]].map(([r, d], i) => sing({ melody: run5(r, d, 'ah'), bpm: 72 + i * 4, title: `From ${r.replace(/\d/, '')}` })) },
+      { name: 'Nine-note runs', steps: ['C4', 'D4', 'G3', 'A3'].map((r, i) => sing({ melody: scaleRun(r.replace(/\d/, ''), 'major', { lo: parseNote(r), dur: 0.5 }).split(' ').map(t => t + ':ah').join(' '), bpm: 72 + i * 4, title: `Up and down from ${r.replace(/\d/, '')}` })) },
+      { name: 'Pentatonic riffs', steps: [['A4:0.5:oh G4:0.5:_ E4:0.5:_ D4:0.5:_ C4:2:_', 'Falling riff'], ['C4:0.5:yeah D4:0.5:_ E4:0.5:_ G4:0.5:_ A4:2:_', 'Rising riff'], ['G4:0.5:oh E4:0.5:_ D4:0.5:_ E4:0.5:_ G4:0.5:_ A4:0.5:_ G4:2:_', 'Turn riff'], ['C5:0.5:ooh A4:0.5:_ G4:0.5:_ A4:0.5:_ G4:0.5:_ E4:0.5:_ D4:0.5:_ C4:2:_', 'Long riff']].map(([m, t], i) => sing({ melody: m, bpm: 66 + i * 4, title: t })) },
+    ]),
+    TECH('Slides & sirens', 'Beginner', 'Smooth glides that connect your low and high voice.', [
+      info('**Sirens** glide smoothly up and down like a fire engine. They connect your **chest voice** (low) and **head voice** (high) without a break.\n\n**Step by step**\n1. Lip trill (“brrr”) or sing “ng” as in “sing”.\n2. Glide slowly, no steps.\n3. Keep it light at the top. Never push.'),
+    ], [
+      { name: 'Small slides', steps: [['C4>E4', 'E4>C4'], ['D4>F#4', 'F#4>D4'], ['G3>B3', 'B3>G3'], ['E4>G4', 'G4>E4']].map(([u, d], i) => sing({ melody: `${u}:2:ooh ${u.split('>')[1]}:2:_ ${d}:2:ooh ${d.split('>')[1]}:2:_`, bpm: 60 + i * 4, title: `${u.replace(/\d/g, '').replace('>', ' → ')} and back` })) },
+      { name: 'Fifths and octaves', steps: [['C4>G4', 'G4>C4'], ['D4>A4', 'A4>D4'], ['G3>G4', 'G4>G3'], ['C4>C5', 'C5>C4']].map(([u, d], i) => sing({ melody: `${u}:3:ng ${u.split('>')[1]}:1:_ ${d}:3:ng ${d.split('>')[1]}:1:_`, bpm: 60 + i * 3, title: `${u.replace(/\d/g, '').replace('>', ' → ')} siren` })) },
+    ]),
+    TECH('Staccato & legato', 'Intermediate', 'Short, bouncy notes and long, connected lines.', [
+      info('- **Staccato**: short, detached notes, like little bounces. Use a light “ha” or “hi” from the belly.\n- **Legato**: smooth, connected notes with no gaps, like one long line.\n\nGood singers switch between both.'),
+    ], [
+      { name: 'Staccato', steps: ['C4', 'D4', 'E4', 'G3'].map((r, i) => { const m = parseNote(r); return sing({ melody: [0, 4, 7, 12, 7, 4, 0].map(x => `${noteName(m + x)}:0.5:ha r:0.5`).join(' '), bpm: 80 + i * 4, title: `Staccato arpeggio on ${r.replace(/\d/, '')}` }); }) },
+      { name: 'Legato', steps: ['C4', 'D4', 'F4', 'A3'].map((r, i) => sing({ melody: run5(r, 1, 'oo'), bpm: 66 + i * 3, title: `Legato line on ${r.replace(/\d/, '')}` })) },
+    ]),
+  ]);
+})();
 /* ---- tracks_ids.js ---- */
 /* ---------------- ids, lookup tables ----------------
    Lesson ids are saved with your progress, so they must never change.
@@ -6630,7 +7175,7 @@ function badgesCard() {
 
 /* ---------------- Skill paths ---------------- */
 function pathsList(view, inst) {
-  const list = TRACKS[inst] || [];
+  const list = (TRACKS[inst] || []).slice().sort((a, b) => (b.glyph === 'target') - (a.glyph === 'target'));   // Technique library first
   view.append(h('p', { class: 'muted' }, 'Each path teaches one skill step by step, from Beginner to Pro. Use them next to the main course. You can start at any level.'));
   list.forEach(tr => {
     const pct = Progress.trackPct(tr), nx = Progress.trackNext(tr);
@@ -7033,6 +7578,66 @@ function recorderScreen(view, reg) {
   reg(() => { off(); g(); clearInterval(timer); if (rec) { try { rec.stop(); } catch (e) { /* already stopped */ } } Practice.active = false; });
 }
 
+/* ======================================================================
+   SEARCH: lessons (main course + skill paths), songs and tools
+   ====================================================================== */
+function searchIndex() {
+  if (searchIndex.cache) return searchIndex.cache;
+  const items = [];
+  const stepText = l => (l.steps || []).map(st => [st.title, st.text, st.q].filter(Boolean).join(' ')).join(' ');
+  for (const l of Object.values(LESSON_BY_ID)) {
+    const chTitle = l.ch ? l.ch.title : (COURSES[l.inst] && COURSES[l.inst][l.chapter] ? COURSES[l.inst][l.chapter].title : '');
+    const where = INSTRUMENTS[l.inst].name + ' › ' + (l.track ? l.track.title + ' › ' : 'Main course › ') + chTitle;
+    items.push({ kind: 'Lesson', title: l.title, sub: where, href: '#lesson-' + l.id, inst: l.inst, key: (l.title + ' ' + chTitle).toLowerCase(), body: (where + ' ' + stepText(l)).toLowerCase() });
+  }
+  for (const s of Object.values(SONGS)) items.push({ kind: 'Song', title: s.title, sub: s.by, href: '#song-' + s.id, key: s.title.toLowerCase(), body: (s.by + ' ' + (s.chords || '')).toLowerCase() });
+  for (const [r, x] of Object.entries(EXTRA_ROUTES)) items.push({ kind: 'Tool', title: x.title, sub: x.sub, href: '#' + r, key: x.title.toLowerCase(), body: x.sub.toLowerCase() });
+  [['tuner', 'Tuner', 'Tune your instrument'], ['metronome', 'Metronome', 'Keep steady time'], ['chordlib', 'Chord library', 'Every chord shape'], ['detector', 'What am I playing?', 'Name the chord or note you play'], ['pitch', 'Pitch monitor', 'See your singing pitch'], ['micsetup', 'Mic & timing', 'Microphone sensitivity and delay']]
+    .forEach(([r, t, sub]) => items.push({ kind: 'Tool', title: t, sub, href: '#' + r, key: t.toLowerCase(), body: sub.toLowerCase() }));
+  return (searchIndex.cache = items);
+}
+function searchFind(q, inst) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return searchIndex().map(it => {
+    let sc = 0;
+    for (const w of words) {
+      if (it.key.includes(w)) sc += it.key.startsWith(w) ? 6 : 4;
+      else if (it.body.includes(w)) sc += 1;
+      else return null;
+    }
+    if (it.inst && it.inst === inst) sc += 1.5;
+    if (it.kind !== 'Lesson') sc += 0.5;
+    return { it, sc };
+  }).filter(Boolean).sort((a, b) => b.sc - a.sc).slice(0, 60).map(x => x.it);
+}
+function searchScreen(view, arg) {
+  const inst = Settings.get('instrument');
+  const input = h('input', { type: 'search', placeholder: 'Search lessons, songs and tools', value: decodeURIComponent(arg || ''), 'aria-label': 'Search', enterkeyhint: 'search' });
+  const res = h('div', { class: 'search-res' });
+  const run = () => {
+    const q = input.value.trim();
+    clear(res);
+    history.replaceState(null, '', '#search' + (q ? '-' + encodeURIComponent(q) : ''));
+    if (!q) {
+      res.append(h('p', { class: 'muted' }, 'Try: reggae, capo, barre, fingerstyle, blues, vibrato, Silent Night.'));
+      return;
+    }
+    const hits = searchFind(q, inst);
+    if (!hits.length) { res.append(h('p', { class: 'muted' }, `Nothing found for “${q}”.`)); return; }
+    res.append(h('small', { class: 'muted' }, hits.length >= 60 ? 'Top 60 results' : hits.length + (hits.length === 1 ? ' result' : ' results')));
+    hits.forEach(it => res.append(h('a', { class: 'search-hit', href: it.href, onclick: () => { if (it.inst && it.inst !== Settings.get('instrument')) { Settings.set('instrument', it.inst); setTheme(it.inst); } } },
+      h('div', { class: 'grow' }, h('span', { class: 'tag' }, it.kind), h('b', { style: 'display:block' }, it.title), h('small', null, it.sub)),
+      icon('chevron', 18, 'muted'))));
+  };
+  let tm;
+  input.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 150); });
+  view.append(h('div', { class: 'screen-head' }, h('h1', null, 'Search')),
+    h('label', { class: 'search-box' }, icon('search', 20), input), res);
+  run();
+  setTimeout(() => input.focus(), 50);
+}
+
 const EXTRA_ROUTES = {
   ear: { tab: 'tools', title: 'Ear training', sub: 'Intervals, chords and scale steps', icon: 'ear', fn: earScreen },
   changes: { tab: 'tools', title: 'Chord changes', sub: 'One-minute change challenge', icon: 'swap', fn: changesScreen },
@@ -7379,13 +7984,14 @@ const App = {
     document.body.classList.toggle('fullscreen', full);
     $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.route === route || (route === 'song' && t.dataset.route === 'songs') || ((['tuner', 'metronome', 'chordlib', 'detector', 'pitch', 'micsetup'].includes(route) || (extra && extra.tab === 'tools')) && t.dataset.route === 'tools') || (route === 'path' && t.dataset.route === 'learn') || (extra && extra.tab === 'me' && t.dataset.route === 'me') || (route === 'setup' && t.dataset.route === 'me')));
     const back = (href, label = '') => { clear($('#tbLeft')).append(h('a', { href, class: 'icon-btn', 'aria-label': 'Back' }, icon('back', 22))); $('#tbTitle').textContent = label; };
-    const brand = (label) => { clear($('#tbLeft')).append(h('a', { href: '#learn', class: 'brand' }, h('span', { class: 'logo' }, 'T'), 'Tonic')); $('#tbTitle').textContent = label || ''; };
+    const brand = (label) => { clear($('#tbLeft')).append(h('a', { href: '#learn', class: 'brand' }, h('span', { class: 'logo' }, 'T'), 'Tonic'), h('a', { href: '#search', class: 'icon-btn search-btn', 'aria-label': 'Search' }, icon('search', 20))); $('#tbTitle').textContent = label || ''; };
     const S = this.view;
     const reg = fn => this.cleanup.push(fn);
     switch (route) {
       case 'lesson': { const L0 = LESSON_BY_ID[arg]; back(L0 && L0.track ? '#path-' + L0.track.id : '#learn'); lessonScreen(S, arg, reg); break; }
       case 'path': back('#learn', ''); pathScreen(S, arg); break;
       case 'songs': brand(); songsScreen(S); break;
+      case 'search': back('#learn', ''); searchScreen(S, arg); break;
       case 'song': back('#songs'); songScreen(S, arg, reg); break;
       case 'studio': if (arg) { back('#studio', 'Song Studio'); studioEditorScreen(S, arg); } else { brand(); studioListScreen(S); } break;
       case 'tools': brand(); toolsScreen(S); break;
